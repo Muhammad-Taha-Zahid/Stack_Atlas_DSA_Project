@@ -204,3 +204,7 @@ All code is written and understood by the team. AI assistants were used only as 
   1. S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
   2. Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
   3. J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
+
+## Windows build notes
+
+- On Windows with MinGW, use GCC 9 or newer. Old MinGW 6.3 cannot build C++17 or GoogleTest. Use the CMake from cmake.org, because the CMake inside some MinGW packages cannot download GoogleTest (SSL certificate error).
