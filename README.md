@@ -1,0 +1,206 @@
+# StackAtlas
+
+A multi-community search engine built on the Brin and Page design.
+CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
+
+StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from *"The Anatomy of a Large-Scale Hypertextual Web Search Engine"*: a lexicon, hit lists, a forward index and a barrelled inverted index. All index data is stored in our own files. **No database is used.**
+
+## Team
+
+| Member | Reg. No. | Main responsibility (Deliverable 2) |
+| --- | --- | --- |
+| Uswa Fatima | 575207 | Data preparation (Python), tokenizer, lexicon |
+| Muhammad Taha Zahid | 552980 | Hit packing, forward index |
+| Muhammad Asadullah | 576339 | Inverted index, build pipeline, tests, sample data |
+
+## Project Status
+
+| # | Deliverable | Deadline | Status |
+| --- | --- | --- | --- |
+| 1 | Project proposal | 15 Nov 2026 | Done |
+| 2 | Lexicon, forward index, inverted index | 29 Nov 2026 | **This repo (current)** |
+| 3 | Barrels | 6 Dec 2026 | Planned |
+| 4 | Complete submission | 16 Dec 2026 | Planned |
+| 5 | Presentation and viva | 18 Dec 2026 | Planned |
+
+## Dataset
+
+- **Source:** [Stack Exchange Data Dump, 31 Dec 2025](https://archive.org/download/stackexchange_20251231/stackexchange_20251231) (Internet Archive)
+- **Sites:** Computer Science, Software Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel, Seasoned Advice (cooking)
+- **Files used:** `Posts.xml` from each site archive
+- **One document:** one question thread (title, tags, question body, accepted answer and up to two top-scored answers)
+- **Metadata kept for ranking:** Score, ViewCount, AcceptedAnswerId, AnswerCount, CreationDate, site name
+- **License:** Creative Commons Attribution-ShareAlike (CC BY-SA 2.5, 3.0 or 4.0 depending on post date). Any data subset in this repo carries the same license, and results will link back to the original posts.
+
+The full dump is **not** stored in this repo. Only a small sample is included in `data/sample/`.
+
+## Architecture
+
+We use a hybrid C++ and Python design.
+
+| Language | Used for |
+| --- | --- |
+| C++17 | Lexicon, forward index, inverted index (later: barrels, search, ranking, Trie, semantic similarity) |
+| Python 3.12 | Dataset extraction and cleaning, tests |
+| TypeScript / React | User interface (later deliverable) |
+
+### Indexing pipeline
+
+```
+Posts.xml (per site)
+      |  prepare_data.py   (parse, clean, sample)
+      v
+  docs.tsv
+      |  build_index  pass 1
+      v
+  lexicon (word -> wordID, document frequency)
+      |  build_index  pass 2
+      v
+  forward index (64 barrels, split by wordID range, 2-byte hits)
+      |  build_index  pass 3
+      v
+  inverted index (docID-sorted posting lists + offset table)
+      |
+      v
+  lexicon.txt (word, wordID, docFreq, barrelID, offset, length)
+```
+
+### Key design choices
+
+- **Hits are 2 bytes:** 3 bits for the field type (title, tag, question, answer, code) and 13 bits for the word position (capped at 8191).
+- **No stemming.** Tokens are lowercase alphanumeric, so they stay consistent with GloVe vectors and autocomplete later.
+- **Stop words are indexed**, so a query like "data structures and algorithms" can match all four words.
+- **Forward index is split into 64 barrels by wordID range.** Each barrel is inverted separately, so memory use stays bounded to one barrel at a time.
+- **Posting lists are sorted by docID**, which makes multi-word intersection fast in a later deliverable.
+
+## Repository Structure
+
+> Update this section if file names change.
+
+```
+stackatlas/
+├── README.md
+├── data/
+│   └── sample/
+│       └── Posts.xml          # small sample in the real Stack Exchange schema
+├── python/
+│   ├── prepare_data.py        # Posts.xml -> docs.tsv, prints median word count
+│   └── tests/
+│       └── test_prepare_data.py
+├── cpp/
+│   ├── CMakeLists.txt
+│   ├── src/
+│   │   ├── tokenizer.hpp/.cpp
+│   │   ├── lexicon.hpp/.cpp
+│   │   ├── hits.hpp/.cpp
+│   │   ├── forward_index.hpp/.cpp
+│   │   ├── inverted_index.hpp/.cpp
+│   │   └── main.cpp
+│   └── tests/                 # GoogleTest
+└── output/                    # generated index files (git-ignored)
+```
+
+## Requirements
+
+- Python 3.12 and `pip install lxml pytest`
+- A C++17 compiler (g++ 9+ or MSVC 2019+)
+- CMake 3.16+ (GoogleTest is downloaded automatically by CMake)
+
+## How to Run
+
+> Flags below are the intended interface. Adjust them to match the final code.
+
+### 1. Prepare the data (Python)
+
+```bash
+cd python
+python prepare_data.py --input ../data/sample --output ../output/docs.tsv --per-site 10000
+```
+
+For the full dataset, put each site's `Posts.xml` in its own folder under one input directory and point `--input` at it. The script prints the number of documents and the **median and mean word count per document**.
+
+### 2. Build the C++ indexer
+
+Linux / macOS:
+
+```bash
+cd cpp
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+Windows (Developer Command Prompt):
+
+```bat
+cd cpp
+cmake -S . -B build
+cmake --build build --config Release
+```
+
+### 3. Build the indexes
+
+```bash
+./build/build_index --docs ../output/docs.tsv --out ../output
+```
+
+This runs all three passes and writes the lexicon, 64 forward barrels, the inverted index with its offset table, and `lexicon.txt`.
+
+### 4. Look up a word (demo)
+
+```bash
+./build/build_index --out ../output --lookup python
+```
+
+Prints the docIDs that contain the word, with each hit's field type and position.
+
+### 5. Run tests
+
+```bash
+# Python
+cd python && pytest
+
+# C++
+cd cpp && ctest --test-dir build --output-on-failure
+```
+
+## Output File Formats
+
+> Fill in the exact byte layouts once the code is final.
+
+| File | Contents |
+| --- | --- |
+| `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
+| `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length |
+| `forward_XX.bin` | Forward barrel XX (00 to 63): per-document wordIDs with 2-byte hits |
+| `inverted.bin` | docID-sorted posting lists with hits |
+| `inverted.idx` | Offset table: wordID -> byte offset and length |
+
+## Team Contributions (Deliverable 2)
+
+| Member | Files / components | Git commits |
+| --- | --- | --- |
+| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, lexicon, `lexicon.txt` | see `git log --author` |
+| Muhammad Taha Zahid | `hits`, `forward_index` | see `git log --author` |
+| Muhammad Asadullah | `inverted_index`, `main.cpp`, CMake, C++ tests, sample data, README | see `git log --author` |
+
+Commit history is the source of truth for individual contributions.
+
+## Git Workflow
+
+- Private GitHub repository shared with the instructor and TA
+- Feature branches merged through pull requests
+- Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`
+- Regular commits from every member
+
+## Academic Integrity and AI Use
+
+All code is written and understood by the team. AI assistants were used only as learning aids, in line with the course policy. Every member can explain the code they are responsible for.
+
+## License and Attribution
+
+- **Code:** (add your chosen license, or "Coursework, all rights reserved")
+- **Data:** Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
+- **References:**
+  1. S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
+  2. Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
+  3. J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
