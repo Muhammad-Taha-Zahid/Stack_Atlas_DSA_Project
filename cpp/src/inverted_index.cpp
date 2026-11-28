@@ -73,3 +73,60 @@ bool writeInverted(const InvertedMap& index,
 
     return binFile.good() && idxFile.good();
 }
+
+
+bool readIdx(const std::string& idxPath, std::vector<IndexEntry>& entries) {
+    std::ifstream idxFile(idxPath, std::ios::binary);
+
+    if (!idxFile) {
+        return false;
+    }
+
+    entries.clear();
+
+    IndexEntry entry;
+
+    while (idxFile.read(reinterpret_cast<char*>(&entry.wordID), sizeof(entry.wordID))) {
+        idxFile.read(reinterpret_cast<char*>(&entry.offset), sizeof(entry.offset));
+        idxFile.read(reinterpret_cast<char*>(&entry.length), sizeof(entry.length));
+
+        entries.push_back(entry);
+    }
+
+    return true;
+}
+
+
+PostingList lookupWord(const std::string& binPath, const IndexEntry& entry) {
+    PostingList result;
+
+    std::ifstream binFile(binPath, std::ios::binary);
+
+    if (!binFile) {
+        return result;
+    }
+
+    binFile.seekg(static_cast<std::streamoff>(entry.offset));
+
+    uint32_t docCount = 0;
+    binFile.read(reinterpret_cast<char*>(&docCount), sizeof(docCount));
+
+    for (uint32_t i = 0; i < docCount; i++) {
+        Posting posting;
+        uint16_t hitCount = 0;
+
+        binFile.read(reinterpret_cast<char*>(&posting.docID), sizeof(posting.docID));
+        binFile.read(reinterpret_cast<char*>(&hitCount), sizeof(hitCount));
+
+        posting.hits.resize(hitCount);
+
+        if (hitCount > 0) {
+            binFile.read(reinterpret_cast<char*>(posting.hits.data()),
+                         hitCount * sizeof(uint16_t));
+        }
+
+        result.push_back(posting);
+    }
+
+    return result;
+}
