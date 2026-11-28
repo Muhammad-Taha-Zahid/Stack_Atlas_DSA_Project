@@ -57,3 +57,30 @@ TEST(InvertedIndexTest, WriteThenReadGivesSameData) {
     EXPECT_EQ(pythonList[0].hits[1], 11);
     EXPECT_EQ(pythonList[2].docID, 3u);
 }
+
+
+TEST(InvertedIndexTest, FirstAndLastWordLookupWork) {
+    InvertedMap index = buildSmallExample();
+    sortPostings(index);
+
+    ASSERT_TRUE(writeInverted(index, "test_inverted.bin", "test_inverted.idx"));
+
+    std::vector<IndexEntry> entries;
+    ASSERT_TRUE(readIdx("test_inverted.idx", entries));
+    ASSERT_EQ(entries.size(), 3u);
+
+    // tree is the first block in the file, so its offset must be 0
+    EXPECT_EQ(entries[0].offset, 0u);
+
+    PostingList treeList = lookupWord("test_inverted.bin", entries[0]);
+    ASSERT_EQ(treeList.size(), 1u);
+    EXPECT_EQ(treeList[0].docID, 2u);
+    EXPECT_EQ(treeList[0].hits[0], 21);
+
+    // list is the last block, it appears in docs 1 and 3
+    PostingList listList = lookupWord("test_inverted.bin", entries[2]);
+    ASSERT_EQ(listList.size(), 2u);
+    EXPECT_EQ(listList[0].docID, 1u);
+    EXPECT_EQ(listList[1].docID, 3u);
+    EXPECT_EQ(listList[1].hits[0], 31);
+}
