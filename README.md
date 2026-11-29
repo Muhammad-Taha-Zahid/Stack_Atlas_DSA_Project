@@ -113,10 +113,10 @@ Flags below are the intended interface. Adjust them to match the final code.
 
 ```bash
 cd python
-python prepare_data.py --input ../data/sample --output ../output/docs.tsv --per-site 10000
+python prepare_data.py --input-dir ../data/sample --out ../output/docs.tsv --per-site 10000
 ```
 
-For the full dataset, put each site's Posts.xml in its own folder under one input directory and point `--input` at it. The script prints the number of documents and the median and mean word count per document.
+For the full dataset, put each site's Posts.xml in its own folder under one input directory and point `--input-dir` at it. The script prints the number of documents and the median and mean word count per document.
 
 ### 2. Build the C++ indexer
 
