@@ -1,9 +1,8 @@
 # StackAtlas
 
-A multi-community search engine built on the Brin and Page design.
-CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
+A multi-community search engine built on the Brin and Page design. CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
 
-StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from *"The Anatomy of a Large-Scale Hypertextual Web Search Engine"*: a lexicon, hit lists, a forward index and a barrelled inverted index. All index data is stored in our own files. **No database is used.**
+StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and a barrelled inverted index. All index data is stored in our own files. No database is used.
 
 ## Team
 
@@ -25,14 +24,14 @@ StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exc
 
 ## Dataset
 
-- **Source:** [Stack Exchange Data Dump, 31 Dec 2025](https://archive.org/download/stackexchange_20251231/stackexchange_20251231) (Internet Archive)
-- **Sites:** Computer Science, Software Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel, Seasoned Advice (cooking)
-- **Files used:** `Posts.xml` from each site archive
-- **One document:** one question thread (title, tags, question body, accepted answer and up to two top-scored answers)
-- **Metadata kept for ranking:** Score, ViewCount, AcceptedAnswerId, AnswerCount, CreationDate, site name
-- **License:** Creative Commons Attribution-ShareAlike (CC BY-SA 2.5, 3.0 or 4.0 depending on post date). Any data subset in this repo carries the same license, and results will link back to the original posts.
+- Source: Stack Exchange Data Dump, 31 Dec 2025 (Internet Archive)
+- Sites: Computer Science, Software Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel, Seasoned Advice (cooking)
+- Files used: Posts.xml from each site archive
+- One document: one question thread (title, tags, question body, accepted answer and up to two top-scored answers)
+- Metadata kept for ranking: Score, ViewCount, AcceptedAnswerId, AnswerCount, CreationDate, site name
+- License: Creative Commons Attribution-ShareAlike (CC BY-SA 2.5, 3.0 or 4.0 depending on post date). Any data subset in this repo carries the same license, and results will link back to the original posts.
 
-The full dump is **not** stored in this repo. Only a small sample is included in `data/sample/`.
+The full dump is not stored in this repo. Only a small sample is included in `data/sample/`.
 
 ## Architecture
 
@@ -67,15 +66,15 @@ Posts.xml (per site)
 
 ### Key design choices
 
-- **Hits are 2 bytes:** 3 bits for the field type (title, tag, question, answer, code) and 13 bits for the word position (capped at 8191).
-- **No stemming.** Tokens are lowercase alphanumeric, so they stay consistent with GloVe vectors and autocomplete later.
-- **Stop words are indexed**, so a query like "data structures and algorithms" can match all four words.
-- **Forward index is split into 64 barrels by wordID range.** Each barrel is inverted separately, so memory use stays bounded to one barrel at a time.
-- **Posting lists are sorted by docID**, which makes multi-word intersection fast in a later deliverable.
+- Hits are 2 bytes: 3 bits for the field type (title, tag, question, answer, code) and 13 bits for the word position (capped at 8191).
+- No stemming. Tokens are lowercase alphanumeric, so they stay consistent with GloVe vectors and autocomplete later.
+- Stop words are indexed, so a query like "data structures and algorithms" can match all four words.
+- Forward index is split into 64 barrels by wordID range. Each barrel is inverted separately, so memory use stays bounded to one barrel at a time.
+- Posting lists are sorted by docID, which makes multi-word intersection fast in a later deliverable.
 
 ## Repository Structure
 
-> Update this section if file names change.
+Update this section if file names change.
 
 ```
 stackatlas/
@@ -108,7 +107,7 @@ stackatlas/
 
 ## How to Run
 
-> Flags below are the intended interface. Adjust them to match the final code.
+Flags below are the intended interface. Adjust them to match the final code.
 
 ### 1. Prepare the data (Python)
 
@@ -117,7 +116,7 @@ cd python
 python prepare_data.py --input ../data/sample --output ../output/docs.tsv --per-site 10000
 ```
 
-For the full dataset, put each site's `Posts.xml` in its own folder under one input directory and point `--input` at it. The script prints the number of documents and the **median and mean word count per document**.
+For the full dataset, put each site's Posts.xml in its own folder under one input directory and point `--input` at it. The script prints the number of documents and the median and mean word count per document.
 
 ### 2. Build the C++ indexer
 
@@ -131,7 +130,7 @@ cmake --build build
 
 Windows (Developer Command Prompt):
 
-```bat
+```bash
 cd cpp
 cmake -S . -B build
 cmake --build build --config Release
@@ -165,23 +164,25 @@ cd cpp && ctest --test-dir build --output-on-failure
 
 ## Output File Formats
 
-> Fill in the exact byte layouts once the code is final.
+The layouts of the inverted index files are final. The layout of the forward barrels will be filled in when the forward index code is final.
 
 | File | Contents |
 | --- | --- |
 | `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
 | `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length |
 | `forward_XX.bin` | Forward barrel XX (00 to 63): per-document wordIDs with 2-byte hits |
-| `inverted.bin` | docID-sorted posting lists with hits |
-| `inverted.idx` | Offset table: wordID -> byte offset and length |
+| `inverted.bin` | For each word in wordID order, one block: docCount (uint32), then for each document sorted by docID: docID (uint32), hitCount (uint16), then hitCount hits (uint16 each) |
+| `inverted.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in inverted.bin), length (uint32, size of the block in bytes) |
+
+Numbers are written field by field in the machine's native byte order (little endian on x86), so there is no struct padding. To look up a word, read its entry from `inverted.idx`, seek to `offset` in `inverted.bin` and read `length` bytes. The whole file is never loaded. Hits are stored as plain uint16 values, their bit layout (3 bits field type, 13 bits position) comes from the forward index.
 
 ## Team Contributions (Deliverable 2)
 
 | Member | Files / components | Git commits |
 | --- | --- | --- |
 | Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, lexicon, `lexicon.txt` | see `git log --author` |
-| Muhammad Taha Zahid | `hits`, `forward_index` | see `git log --author` |
-| Muhammad Asadullah | `inverted_index`, `main.cpp`, CMake, C++ tests, sample data, README | see `git log --author` |
+| Muhammad Taha Zahid | hits, forward_index | see `git log --author` |
+| Muhammad Asadullah | inverted_index, `main.cpp`, CMake, C++ tests, sample data, README | see `git log --author` |
 
 Commit history is the source of truth for individual contributions.
 
@@ -192,19 +193,25 @@ Commit history is the source of truth for individual contributions.
 - Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`
 - Regular commits from every member
 
+## Windows build notes
+
+The old MinGW 6.3 is too old for C++17 and GoogleTest. Use MinGW 9 or newer (for example the WinLibs GCC) and the CMake from cmake.org, since the CMake bundled with some MinGW packages cannot download GoogleTest. Then build with:
+
+```
+cmake -S cpp -B build -G "MinGW Makefiles"
+cmake --build build
+build\run_tests.exe
+```
+
 ## Academic Integrity and AI Use
 
 All code is written and understood by the team. AI assistants were used only as learning aids, in line with the course policy. Every member can explain the code they are responsible for.
 
 ## License and Attribution
 
-- **Code:** (add your chosen license, or "Coursework, all rights reserved")
-- **Data:** Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
-- **References:**
-  1. S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
-  2. Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
-  3. J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
-
-## Windows build notes
-
-- On Windows with MinGW, use GCC 9 or newer. Old MinGW 6.3 cannot build C++17 or GoogleTest. Use the CMake from cmake.org, because the CMake inside some MinGW packages cannot download GoogleTest (SSL certificate error).
+- Code: (add your chosen license, or "Coursework, all rights reserved")
+- Data: Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
+- References:
+  - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
+  - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
+  - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
