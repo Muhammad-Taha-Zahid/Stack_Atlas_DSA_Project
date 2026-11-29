@@ -79,24 +79,33 @@ Update this section if file names change.
 ```
 stackatlas/
 ├── README.md
+├── .gitignore
 ├── data/
 │   └── sample/
-│       └── Posts.xml          # small sample in the real Stack Exchange schema
+│       ├── cs.stackexchange.com/Posts.xml
+│       ├── cooking.stackexchange.com/Posts.xml
+│       └── docs.tsv               # output of prepare_data.py
 ├── python/
-│   ├── prepare_data.py        # Posts.xml -> docs.tsv, prints median word count
+│   ├── prepare_data.py            # Posts.xml -> docs.tsv, prints median word count
+│   ├── requirements.txt
 │   └── tests/
 │       └── test_prepare_data.py
 ├── cpp/
 │   ├── CMakeLists.txt
 │   ├── src/
+│   │   ├── field.hpp              # field types (title, tag, question, answer, code)
 │   │   ├── tokenizer.hpp/.cpp
+│   │   ├── doc_reader.hpp/.cpp    # reads docs.tsv
 │   │   ├── lexicon.hpp/.cpp
 │   │   ├── hits.hpp/.cpp
 │   │   ├── forward_index.hpp/.cpp
 │   │   ├── inverted_index.hpp/.cpp
-│   │   └── main.cpp
-│   └── tests/                 # GoogleTest
-└── output/                    # generated index files (git-ignored)
+│   │   └── main.cpp               # build_index: build + --lookup
+│   └── tests/                     # GoogleTest
+│       ├── test_tokenizer.cpp
+│       ├── test_forward_index.cpp
+│       └── test_inverted_index.cpp
+└── output/                        # generated index files (git-ignored)
 ```
 
 ## Requirements
@@ -106,8 +115,6 @@ stackatlas/
 - CMake 3.16+ (GoogleTest is downloaded automatically by CMake)
 
 ## How to Run
-
-Flags below are the intended interface. Adjust them to match the final code.
 
 ### 1. Prepare the data (Python)
 
@@ -164,13 +171,13 @@ cd cpp && ctest --test-dir build --output-on-failure
 
 ## Output File Formats
 
-The layouts of the inverted index files are final. The layout of the forward barrels will be filled in when the forward index code is final.
+These are the final layouts of all index files.
 
 | File | Contents |
 | --- | --- |
 | `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
 | `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length |
-| `forward_XX.bin` | Forward barrel XX (00 to 63): per-document wordIDs with 2-byte hits |
+| `forward_XX.bin` | For each document with a word in this barrel: docID (uint32), numWords (uint32), then for each word sorted by wordID: wordID (uint32), numHits (uint16), then numHits hits (uint16 each) |
 | `inverted.bin` | For each word in wordID order, one block: docCount (uint32), then for each document sorted by docID: docID (uint32), hitCount (uint16), then hitCount hits (uint16 each) |
 | `inverted.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in inverted.bin), length (uint32, size of the block in bytes) |
 
@@ -180,9 +187,9 @@ Numbers are written field by field in the machine's native byte order (little en
 
 | Member | Files / components | Git commits |
 | --- | --- | --- |
-| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, lexicon, `lexicon.txt` | see `git log --author` |
-| Muhammad Taha Zahid | hits, forward_index | see `git log --author` |
-| Muhammad Asadullah | inverted_index, `main.cpp`, CMake, C++ tests, sample data, README | see `git log --author` |
+| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | see `git log --author` |
+| Muhammad Taha Zahid | hits, forward_index, forward index test | see `git log --author` |
+| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | see `git log --author` |
 
 Commit history is the source of truth for individual contributions.
 
@@ -209,7 +216,7 @@ All code is written and understood by the team. AI assistants were used only as 
 
 ## License and Attribution
 
-- Code: (add your chosen license, or "Coursework, all rights reserved")
+- Code: Coursework, all rights reserved
 - Data: Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
 - References:
   - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
