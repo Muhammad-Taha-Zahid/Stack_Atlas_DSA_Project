@@ -1,0 +1,9 @@
+build/
+output/
+.vscode/
+*.exe
+*.obj
+__pycache__/
+.pytest_cache/
+test_inverted.bin
+test_inverted.idx
