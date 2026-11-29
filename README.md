@@ -215,3 +215,5 @@ All code is written and understood by the team. AI assistants were used only as 
   - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
   - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
   - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
+## Output file details
+Exact byte layouts of every index file are in [docs/file_formats.md](docs/file_formats.md).
