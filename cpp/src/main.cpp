@@ -41,8 +41,8 @@ std::map<std::string, std::string> parseArgs(int argc, char** argv) {
 
 int usage() {
     std::cerr << "usage:\n"
-                 "  build_index --docs <docs.tsv> --out <index_dir>\n"
-                 "  build_index --out <index_dir> --lookup <word>\n";
+                "  build_index --docs <docs.tsv> --out <index_dir>\n"
+                "  build_index --out <index_dir> --lookup <word>\n";
     return 1;
 }
 
@@ -53,13 +53,13 @@ int buildAll(const std::string& docsPath, const std::string& outDir) {
     Clock::time_point start = Clock::now();
     Lexicon lexicon = buildLexicon(docsPath);
     std::cout << "pass 1 lexicon:  " << lexicon.size() << " words, "
-              << secondsSince(start) << " s\n";
+            << secondsSince(start) << " s\n";
 
     // PASS 2: forward index
     start = Clock::now();
     std::uint32_t docs = buildForwardIndex(docsPath, lexicon, outDir);
     std::cout << "pass 2 forward:  " << docs << " documents, "
-              << secondsSince(start) << " s\n";
+            << secondsSince(start) << " s\n";
 
     // PASS 3: inverted index, built from the forward barrels one barrel at a time
     start = Clock::now();
@@ -78,8 +78,16 @@ int buildAll(const std::string& docsPath, const std::string& outDir) {
         return 1;
     }
     std::cout << "pass 3 inverted: " << inverted.size() << " posting lists, "
-              << secondsSince(start) << " s\n";
+            << secondsSince(start) << " s\n";
 
+    // copy each word's position in inverted.bin into the lexicon, so lexicon.txt is complete
+    std::vector<IndexEntry> entries;
+    if (readIdx(outDir + "/inverted.idx", entries)) {
+        for (const IndexEntry& e : entries) {
+            lexicon.info(e.wordID).offset = e.offset;
+            lexicon.info(e.wordID).length = e.length;
+        }
+    }
     lexicon.save(outDir + "/lexicon.txt");
     std::cout << "done, index written to " << outDir << "\n";
     return 0;
@@ -110,7 +118,7 @@ int lookup(const std::string& outDir, const std::string& rawWord) {
 
     // entries are in wordID order, so binary search finds the word in O(log V)
     auto it = std::lower_bound(entries.begin(), entries.end(), wordID,
-                               [](const IndexEntry& e, std::uint32_t id) { return e.wordID < id; });
+                            [](const IndexEntry& e, std::uint32_t id) { return e.wordID < id; });
     if (it == entries.end() || it->wordID != wordID) {
         std::cout << "\"" << word << "\" has no postings\n";
         return 0;
@@ -118,7 +126,7 @@ int lookup(const std::string& outDir, const std::string& rawWord) {
 
     PostingList postings = lookupWord(outDir + "/inverted.bin", *it);
     std::cout << "\"" << word << "\" (wordID " << wordID << ") is in "
-              << postings.size() << " documents:\n";
+            << postings.size() << " documents:\n";
     for (const Posting& posting : postings) {
         std::cout << "  doc " << posting.docID << ":";
         for (Hit hit : posting.hits)

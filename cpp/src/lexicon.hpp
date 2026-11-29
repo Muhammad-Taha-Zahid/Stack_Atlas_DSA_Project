@@ -19,7 +19,7 @@
 struct WordInfo {
     std::uint32_t docFreq = 0;    // number of documents containing the word
     std::uint32_t barrelID = 0;
-    std::uint64_t offset = 0;     // byte offset inside inverted/inv_BB.bin
+    std::uint64_t offset = 0;     // byte offset inside inverted.bin
     std::uint32_t length = 0;     // byte length of the posting list
 };
 
