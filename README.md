@@ -2,7 +2,7 @@
 
 A multi-community search engine built on the Brin and Page design. CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
 
-StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and a barrelled inverted index. All index data is stored in our own files. No database is used.
+StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and a single inverted index. All index data is stored in our own files. No database is used.
 
 ## Team
 
@@ -69,7 +69,7 @@ Posts.xml (per site)
 - Hits are 2 bytes: 3 bits for the field type (title, tag, question, answer, code) and 13 bits for the word position (capped at 8191).
 - No stemming. Tokens are lowercase alphanumeric, so they stay consistent with GloVe vectors and autocomplete later.
 - Stop words are indexed, so a query like "data structures and algorithms" can match all four words.
-- Forward index is split into 64 barrels by wordID range. Each barrel is inverted separately, so memory use stays bounded to one barrel at a time.
+- Forward index is split into 64 barrels by wordID range. Pass 3 reads the 64 forward barrels one after another and writes a single inverted index (inverted.bin + inverted.idx). Splitting the inverted index into barrels is planned for Deliverable 3.
 - Posting lists are sorted by docID, which makes multi-word intersection fast in a later deliverable.
 
 ## Repository Structure
@@ -113,10 +113,10 @@ Flags below are the intended interface. Adjust them to match the final code.
 
 ```bash
 cd python
-python prepare_data.py --input ../data/sample --output ../output/docs.tsv --per-site 10000
+python prepare_data.py --input-dir ../data/sample --out ../output/docs.tsv --per-site 10000
 ```
 
-For the full dataset, put each site's Posts.xml in its own folder under one input directory and point `--input` at it. The script prints the number of documents and the median and mean word count per document.
+For the full dataset, put each site's Posts.xml in its own folder under one input directory and point `--input-dir` at it. The script prints the number of documents and the median and mean word count per document.
 
 ### 2. Build the C++ indexer
 
