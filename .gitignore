@@ -6,4 +6,4 @@ output/
 __pycache__/
 .pytest_cache/
 test_inverted.bin
-test_inverted.idx
+test_inverted.idxtest_out/
