@@ -7,3 +7,5 @@ __pycache__/
 .pytest_cache/
 test_inverted.bin
 test_inverted.idxtest_out/
+test_inverted.idx
+test_out/
