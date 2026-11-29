@@ -8,9 +8,9 @@ StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exc
 
 | Member | Reg. No. | Main responsibility (Deliverable 2) |
 | --- | --- | --- |
-| Uswa Fatima | 575207 | Data preparation (Python), tokenizer, lexicon |
+| Uswa Fatima | 575207 | Data preparation (Python), sample data, tokenizer, lexicon, build pipeline (`main.cpp`) |
 | Muhammad Taha Zahid | 552980 | Hit packing, forward index |
-| Muhammad Asadullah | 576339 | Inverted index, build pipeline, tests, sample data |
+| Muhammad Asadullah | 576339 | Inverted index, CMake, tests |
 
 ## Project Status
 
@@ -195,7 +195,7 @@ Commit history is the source of truth for individual contributions.
 
 ## Git Workflow
 
-- Private GitHub repository shared with the instructor and TA
+- Public GitHub repository, as required by the course
 - Feature branches merged through pull requests
 - Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`
 - Regular commits from every member
