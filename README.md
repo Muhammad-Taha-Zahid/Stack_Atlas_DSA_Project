@@ -17,8 +17,8 @@ StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exc
 | # | Deliverable | Deadline | Status |
 | --- | --- | --- | --- |
 | 1 | Project proposal | 15 Nov 2026 | Done |
-| 2 | Lexicon, forward index, inverted index | 29 Nov 2026 | **This repo (current)** |
-| 3 | Barrels | 6 Dec 2026 | Planned |
+| 2 | Lexicon, forward index, inverted index | 29 Nov 2026 | Done |
+| 3 | Barrels | 6 Dec 2026 | Current |
 | 4 | Complete submission | 16 Dec 2026 | Planned |
 | 5 | Presentation and viva | 18 Dec 2026 | Planned |
 
