@@ -13,7 +13,9 @@ struct Posting {
     uint32_t doc_id = 0;
     std::vector<uint16_t> hits;
 
-    bool operator==(const Posting& other) const noexcept = default;
+    bool operator==(const Posting& other) const noexcept {
+        return doc_id == other.doc_id && hits == other.hits;
+    }
 };
 
 using Doclist = std::vector<Posting>;
