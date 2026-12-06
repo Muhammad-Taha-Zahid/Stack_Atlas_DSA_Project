@@ -1,10 +1,9 @@
 #include "inverted_index.hpp"
+#include "barrel_codec.hpp"
 
 #include <algorithm>
 #include <fstream>
 
-
-// I made this to put one document into the posting list of a word
 void addPosting(InvertedMap& index, uint32_t wordID, uint32_t docID,
                 const std::vector<uint16_t>& hits) {
     Posting newPosting;
@@ -13,7 +12,6 @@ void addPosting(InvertedMap& index, uint32_t wordID, uint32_t docID,
 
     index[wordID].push_back(newPosting);
 }
-
 
 void sortPostings(InvertedMap& index) {
     for (auto& wordEntry : index) {
@@ -26,8 +24,6 @@ void sortPostings(InvertedMap& index) {
     }
 }
 
-
-// here I write each word block into inverted.bin and note its offset in inverted.idx
 bool writeInverted(const InvertedMap& index,
                    const std::string& binPath,
                    const std::string& idxPath) {
@@ -44,24 +40,18 @@ bool writeInverted(const InvertedMap& index,
         uint32_t wordID = wordEntry.first;
         const PostingList& postingList = wordEntry.second;
 
-        uint32_t docCount = static_cast<uint32_t>(postingList.size());
-        binFile.write(reinterpret_cast<const char*>(&docCount), sizeof(docCount));
+        stackatlas::Doclist doclist;
+        doclist.reserve(postingList.size());
+        for (const Posting& p : postingList) {
+            doclist.push_back(stackatlas::Posting{p.docID, p.hits});
+        }
 
-        uint32_t blockLength = sizeof(docCount);
+        std::vector<uint8_t> encoded = stackatlas::encode_doclist(doclist);
+        uint32_t blockLength = static_cast<uint32_t>(encoded.size());
 
-        for (const Posting& posting : postingList) {
-            uint32_t docID = posting.docID;
-            uint16_t hitCount = static_cast<uint16_t>(posting.hits.size());
-
-            binFile.write(reinterpret_cast<const char*>(&docID), sizeof(docID));
-            binFile.write(reinterpret_cast<const char*>(&hitCount), sizeof(hitCount));
-
-            if (hitCount > 0) {
-                binFile.write(reinterpret_cast<const char*>(posting.hits.data()),
-                              hitCount * sizeof(uint16_t));
-            }
-
-            blockLength += sizeof(docID) + sizeof(hitCount) + hitCount * sizeof(uint16_t);
+        if (blockLength > 0) {
+            binFile.write(reinterpret_cast<const char*>(encoded.data()),
+                          static_cast<std::streamsize>(blockLength));
         }
 
         idxFile.write(reinterpret_cast<const char*>(&wordID), sizeof(wordID));
@@ -73,7 +63,6 @@ bool writeInverted(const InvertedMap& index,
 
     return binFile.good() && idxFile.good();
 }
-
 
 bool readIdx(const std::string& idxPath, std::vector<IndexEntry>& entries) {
     std::ifstream idxFile(idxPath, std::ios::binary);
@@ -96,36 +85,33 @@ bool readIdx(const std::string& idxPath, std::vector<IndexEntry>& entries) {
     return true;
 }
 
-
 PostingList lookupWord(const std::string& binPath, const IndexEntry& entry) {
     PostingList result;
+    if (entry.length == 0) {
+        return result;
+    }
 
     std::ifstream binFile(binPath, std::ios::binary);
-
     if (!binFile) {
         return result;
     }
 
     binFile.seekg(static_cast<std::streamoff>(entry.offset));
 
-    uint32_t docCount = 0;
-    binFile.read(reinterpret_cast<char*>(&docCount), sizeof(docCount));
+    std::vector<uint8_t> raw(entry.length);
+    binFile.read(reinterpret_cast<char*>(raw.data()),
+                 static_cast<std::streamsize>(entry.length));
+    if (!binFile) {
+        return result;
+    }
 
-    for (uint32_t i = 0; i < docCount; i++) {
+    stackatlas::Doclist decoded = stackatlas::decode_doclist(raw.data(), raw.size());
+    result.reserve(decoded.size());
+    for (auto& p : decoded) {
         Posting posting;
-        uint16_t hitCount = 0;
-
-        binFile.read(reinterpret_cast<char*>(&posting.docID), sizeof(posting.docID));
-        binFile.read(reinterpret_cast<char*>(&hitCount), sizeof(hitCount));
-
-        posting.hits.resize(hitCount);
-
-        if (hitCount > 0) {
-            binFile.read(reinterpret_cast<char*>(posting.hits.data()),
-                         hitCount * sizeof(uint16_t));
-        }
-
-        result.push_back(posting);
+        posting.docID = p.doc_id;
+        posting.hits = std::move(p.hits);
+        result.push_back(std::move(posting));
     }
 
     return result;
