@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "inverted_index.hpp"
+#include "tiers.hpp"
 
 
 // two digit barrel number like 00, 07, 63 so the names match forward_XX.bin
@@ -19,7 +20,7 @@ static std::string barrelNumber(int barrelID) {
 
 // I made this to run pass 3, one barrel at a time so memory stays small
 std::uint32_t buildInvertedIndex(const ForwardIndex& forward, Lexicon& lexicon,
-                                 const std::string& outDir) {
+                                 const BarrelMap& barrelMap, const std::string& outDir) {
     std::filesystem::create_directories(outDir + "/inverted");
 
     std::uint32_t wordsWritten = 0;
