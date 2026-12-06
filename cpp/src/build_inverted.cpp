@@ -1,8 +1,6 @@
 #include "build_inverted.hpp"
 
 #include <filesystem>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -10,56 +8,68 @@
 #include "tiers.hpp"
 
 
-// two digit barrel number like 00, 07, 63 so the names match forward_XX.bin
-static std::string barrelNumber(int barrelID) {
-    std::ostringstream text;
-    text << std::setw(2) << std::setfill('0') << barrelID;
-    return text.str();
+// writes one tier of one barrel and copies the offsets of its words into the lexicon
+static std::uint32_t writeTier(const InvertedMap& index, Lexicon& lexicon,
+                               const std::string& outDir, Tier tier, int barrelID) {
+    std::string binPath = barrelFile(outDir, tier, barrelID, "bin");
+    std::string idxPath = barrelFile(outDir, tier, barrelID, "idx");
+
+    if (!writeInverted(index, binPath, idxPath)) {
+        throw std::runtime_error("cannot write " + binPath);
+    }
+
+    std::vector<IndexEntry> entries;
+
+    if (!readIdx(idxPath, entries)) {
+        throw std::runtime_error("cannot read " + idxPath);
+    }
+
+    storeOffsets(lexicon, entries, tier);
+
+    return static_cast<std::uint32_t>(entries.size());
 }
 
 
-// I made this to run pass 3, one barrel at a time so memory stays small
+// I made this to run pass 3 one inverted barrel at a time, so memory stays small
 std::uint32_t buildInvertedIndex(const ForwardIndex& forward, Lexicon& lexicon,
                                  const BarrelMap& barrelMap, const std::string& outDir) {
-    std::filesystem::create_directories(outDir + "/inverted");
+    std::filesystem::create_directories(outDir);
+
+    barrelMap.assignTo(lexicon);
 
     std::uint32_t wordsWritten = 0;
 
-    for (int barrelID = 0; barrelID < kNumBarrels; barrelID++) {
-        std::vector<DocRecord> records = forward.readBarrel(barrelID);
+    for (int barrelID = 0; barrelID < barrelMap.numBarrels(); barrelID++) {
+        std::uint32_t firstWord = barrelMap.firstWord(barrelID);
+        std::uint32_t endWord = barrelMap.endWord(barrelID);
 
-        if (records.empty()) {
+        if (firstWord == endWord) {
             continue;
         }
 
-        std::string number = barrelNumber(barrelID);
-        std::string binPath = outDir + "/inverted/inv_" + number + ".bin";
-        std::string idxPath = outDir + "/inverted/inv_" + number + ".idx";
-
         InvertedMap index;
 
-        for (const DocRecord& record : records) {
-            for (const WordEntry& word : record.words) {
-                addPosting(index, word.wordID, record.docID, word.hits);
+        // the forward barrels have equal ranges, so only the ones that touch this range are read
+        int firstForward = forward.barrelOf(firstWord);
+        int lastForward = forward.barrelOf(endWord - 1);
+
+        for (int forwardID = firstForward; forwardID <= lastForward; forwardID++) {
+            for (const DocRecord& record : forward.readBarrel(forwardID)) {
+                for (const WordEntry& word : record.words) {
+                    if (word.wordID >= firstWord && word.wordID < endWord) {
+                        addPosting(index, word.wordID, record.docID, word.hits);
+                    }
+                }
             }
         }
 
         sortPostings(index);
 
-        if (!writeInverted(index, binPath, idxPath)) {
-            throw std::runtime_error("cannot write " + binPath);
-        }
+        wordsWritten += writeTier(index, lexicon, outDir, Tier::Full, barrelID);
 
-        std::vector<IndexEntry> entries;
-        readIdx(idxPath, entries);
+        InvertedMap shortIndex = shortTier(index);
 
-        for (const IndexEntry& entry : entries) {
-            WordInfo& info = lexicon.info(entry.wordID);
-            info.barrelID = barrelID;
-            info.offset = entry.offset;
-            info.length = entry.length;
-            wordsWritten++;
-        }
+        writeTier(shortIndex, lexicon, outDir, Tier::Short, barrelID);
     }
 
     return wordsWritten;
