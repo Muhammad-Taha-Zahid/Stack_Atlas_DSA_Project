@@ -1,15 +1,15 @@
-#include "barrel_codec.hpp"
+#include <gtest/gtest.h>
 
-#include <cassert>
 #include <cstdint>
-#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
+#include "../src/barrel_codec.hpp"
+
 using namespace stackatlas;
 
-static void test_varint_boundaries() {
+TEST(BarrelCodecTest, VarintBoundaries) {
     const std::vector<uint32_t> values = {
         0, 1, 127, 128, 16383, 16384, 2097151, 2097152,
         100000, std::numeric_limits<uint32_t>::max()
@@ -20,12 +20,12 @@ static void test_varint_boundaries() {
         encode_varint(v, buf);
         const uint8_t* ptr = buf.data();
         uint32_t decoded = decode_varint(ptr, buf.data() + buf.size());
-        assert(decoded == v);
-        assert(ptr == buf.data() + buf.size());
+        EXPECT_EQ(decoded, v);
+        EXPECT_EQ(ptr, buf.data() + buf.size());
     }
 }
 
-static void test_doclist_roundtrip() {
+TEST(BarrelCodecTest, DoclistRoundtrip) {
     // Includes doc_id = 0, delta = 1, large gap (>16384), and max 13-bit pos (8191)
     Doclist original = {
         {0,     {0x0000, 0x1FFF}},
@@ -36,48 +36,26 @@ static void test_doclist_roundtrip() {
 
     auto encoded = encode_doclist(original);
     auto decoded = decode_doclist(encoded.data(), encoded.size());
-    assert(decoded == original);
+    EXPECT_EQ(decoded, original);
 }
 
-static void test_empty_doclist() {
+TEST(BarrelCodecTest, EmptyDoclist) {
     Doclist empty;
     auto encoded = encode_doclist(empty);
-    assert(encoded.empty());
+    EXPECT_TRUE(encoded.empty());
 
     auto decoded = decode_doclist(nullptr, 0);
-    assert(decoded.empty());
+    EXPECT_TRUE(decoded.empty());
 }
 
-static void test_error_cases() {
+TEST(BarrelCodecTest, ErrorCases) {
     // 1. Unsorted doclist must throw on encode
-    bool threw = false;
-    try {
-        Doclist unsorted = {{10, {1}}, {5, {2}}};
-        (void)encode_doclist(unsorted);
-    } catch (const std::invalid_argument&) {
-        threw = true;
-    }
-    assert(threw);
+    Doclist unsorted = {{10, {1}}, {5, {2}}};
+    EXPECT_THROW((void)encode_doclist(unsorted), std::invalid_argument);
 
     // 2. Truncated hit list must throw on decode
     Doclist valid = {{42, {0x1234, 0x5678}}};
     auto encoded = encode_doclist(valid);
-    encoded.pop_back(); // chop 1 byte off the last hit
-
-    threw = false;
-    try {
-        (void)decode_doclist(encoded.data(), encoded.size());
-    } catch (const std::runtime_error&) {
-        threw = true;
-    }
-    assert(threw);
-}
-
-int main() {
-    test_varint_boundaries();
-    test_doclist_roundtrip();
-    test_empty_doclist();
-    test_error_cases();
-    std::cout << "All barrel_codec tests passed.\n";
-    return 0;
+    encoded.pop_back();  // chop 1 byte off the last hit
+    EXPECT_THROW((void)decode_doclist(encoded.data(), encoded.size()), std::runtime_error);
 }
