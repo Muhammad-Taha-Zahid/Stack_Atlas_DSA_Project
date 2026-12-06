@@ -26,9 +26,15 @@ For every document that has at least one word in the barrel:
 
 Words are sorted by wordID. Hits are sorted (field first, then position).
 
-## inverted/inv_XX.bin
+## full_KK.bin and short_KK.bin (KK = barrel number)
 
-One file per barrel, written by pass 3. It holds one block per word, in wordID order.
+The inverted index is split into barrels of wordID ranges. `barrels.txt` lists the ranges, and
+every barrel gets two tiers, both written by pass 3 in the output folder:
+
+- `full_KK.bin`: every hit of every word of the barrel
+- `short_KK.bin`: only the title and tag hits, documents without such a hit are left out, and a word that never appears in a title or tag has no block at all
+
+Each file holds one block per word, in wordID order.
 
 | field | size |
 | --- | --- |
@@ -38,27 +44,35 @@ One file per barrel, written by pass 3. It holds one block per word, in wordID o
 | hitCount x hit | uint16 each |
 
 Entries inside a block are sorted by docID. This makes it possible to merge two words in one pass for AND queries.
+Barrels with no words get no files.
 
-## inverted/inv_XX.idx
+## full_KK.idx and short_KK.idx
 
-Offset table of the same barrel. One fixed 16 byte entry per word, in wordID order.
+Offset table of the same tier and barrel. One fixed 16 byte entry per word, in wordID order.
 
 | field | size |
 | --- | --- |
 | wordID | uint32 |
-| offset | uint64, byte position of the word block inside inv_XX.bin |
+| offset | uint64, byte position of the word block inside the matching .bin file |
 | length | uint32, byte length of the word block |
 
-A lookup reads the entry, seeks to offset in inv_XX.bin and reads length bytes. The whole file is never loaded.
+The same offsets are copied into `lexicon.txt`, so a query does not need to read the .idx files.
+A lookup seeks to offset in the .bin file and reads length bytes. The whole file is never loaded.
+
+## barrels.txt
+
+One line per inverted barrel, tab separated, `#` starts the header line:
+
+    barrelID  firstWordID  endWordID  numWords  postings
+
+A barrel holds wordIDs firstWordID to endWordID-1 (end is exclusive). Barrels are balanced by the number of postings, not by the number of words.
 
 ## lexicon.txt
 
 One line per word, tab separated:
 
-    word  wordID  docFreq  barrelID  offset  length
+    word  wordID  docFreq  barrelID  offset  length  shortOffset  shortLength
 
-barrelID, offset and length point to the word block in inverted/inv_BB.bin. If length is 0, the word has no posting list.
-
-## Note
-
-The README overview lists inverted.bin and inverted.idx as single files. The code writes one pair per barrel (inv_00 to inv_63) inside output/inverted/. Offsets are relative to their own barrel file.
+barrelID is the inverted barrel of the word. offset and length point to the word block in `full_BB.bin`,
+shortOffset and shortLength point to its block in `short_BB.bin`. A length of 0 means the word has no block in that tier.
+A 6 column file from Deliverable 2 can still be loaded.
