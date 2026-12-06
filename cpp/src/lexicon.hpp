@@ -2,8 +2,11 @@
 //
 // Owner : Uswa Fatima (575207)
 // Input : docs.tsv (pass 1), or an existing lexicon.txt (for --lookup).
-// Output: lexicon.txt, one line per word:
-//         word  wordID  docFreq  barrelID  offset  length   (tab-separated)
+// Output: lexicon.txt, one line per word (tab-separated):
+//         word  wordID  docFreq  barrelID  offset  length  shortOffset  shortLength
+//         offset/length: the word's list in full_BB.bin, shortOffset/shortLength: in
+//         short_BB.bin (BB = barrelID). Length 0 = no list in that tier.
+//         The last two columns are new in Deliverable 3; a 6-column D2 file still loads.
 // Data structures:
 //   unordered_map<string, uint32>  word -> wordID      O(1) expected lookup
 //   vector<string>                 wordID -> word      O(1), IDs are dense 0..V-1
@@ -15,12 +18,15 @@
 #include <unordered_map>
 #include <vector>
 
-// Where a word's posting list lives. Filled in by pass 3 (inverted index).
+// Where a word's posting lists live. Filled in by pass 3 (inverted index), so one
+// lexicon lookup gives barrel + byte offset and no offset table is read at query time.
 struct WordInfo {
-    std::uint32_t docFreq = 0;    // number of documents containing the word
+    std::uint32_t docFreq = 0;      // number of documents containing the word
     std::uint32_t barrelID = 0;
-    std::uint64_t offset = 0;     // byte offset inside inverted.bin
-    std::uint32_t length = 0;     // byte length of the posting list
+    std::uint64_t offset = 0;       // byte offset of the full posting list in its barrel
+    std::uint32_t length = 0;       // byte length of the full posting list
+    std::uint64_t shortOffset = 0;  // same for the short (title/tag) barrel
+    std::uint32_t shortLength = 0;  // 0 = word never appears in a title or tag
 };
 
 class Lexicon {

@@ -26,11 +26,12 @@ std::uint32_t Lexicon::find(const std::string& word) const {
 void Lexicon::save(const std::string& path) const {
     std::ofstream out(path, std::ios::binary);
     if (!out) throw std::runtime_error("cannot write " + path);
-    out << "# word\twordID\tdocFreq\tbarrelID\toffset\tlength\n";
+    out << "# word\twordID\tdocFreq\tbarrelID\toffset\tlength\tshortOffset\tshortLength\n";
     for (std::uint32_t id = 0; id < size(); ++id) {   // ascending wordID
         const WordInfo& w = info_[id];
         out << words_[id] << '\t' << id << '\t' << w.docFreq << '\t' << w.barrelID
-            << '\t' << w.offset << '\t' << w.length << '\n';
+            << '\t' << w.offset << '\t' << w.length
+            << '\t' << w.shortOffset << '\t' << w.shortLength << '\n';
     }
 }
 
@@ -46,6 +47,9 @@ void Lexicon::load(const std::string& path) {
         std::uint32_t id = 0;
         WordInfo w;
         fields >> word >> id >> w.docFreq >> w.barrelID >> w.offset >> w.length;
+        if (!fields) throw std::runtime_error("bad line in lexicon.txt: " + line);
+        // the short-tier columns were added in Deliverable 3; an old file has none
+        if (!(fields >> w.shortOffset >> w.shortLength)) w.shortOffset = w.shortLength = 0;
         if (id != size()) throw std::runtime_error("lexicon.txt is not in wordID order");
         addWord(word);
         info_[id] = w;
