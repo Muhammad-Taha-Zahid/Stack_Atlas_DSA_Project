@@ -34,14 +34,13 @@ every barrel gets two tiers, both written by pass 3 in the output folder:
 - `full_KK.bin`: every hit of every word of the barrel
 - `short_KK.bin`: only the title and tag hits, documents without such a hit are left out, and a word that never appears in a title or tag has no block at all
 
-Each file holds one block per word, in wordID order.
+Each file holds one VarInt + delta-encoded block per word, in wordID order (terminated by block byte length from `.idx` / `lexicon.txt`). For each posting in the sorted doclist:
 
-| field | size |
+| field | encoding |
 | --- | --- |
-| docCount | uint32 |
-| then docCount entries of: docID | uint32 |
-| hitCount | uint16 |
-| hitCount x hit | uint16 each |
+| docID_delta | base-128 VarInt (`docID[0]` for first posting, `docID[i] - docID[i-1]` thereafter) |
+| hitCount | base-128 VarInt |
+| hitCount x hit | uint16 little-endian each |
 
 Entries inside a block are sorted by docID. This makes it possible to merge two words in one pass for AND queries.
 Barrels with no words get no files.
