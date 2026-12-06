@@ -1,43 +1,26 @@
 #include "barrel_loader.hpp"
 
 #include <algorithm>
-#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <stdexcept>
 
+#include "barrel_codec.hpp"
 
-// turns the bytes of one word block into a posting list, same layout as writeInverted
+
+// turns the VarInt + delta-encoded bytes of one word block into a posting list
 static PostingList parseBlock(const std::vector<char>& bytes) {
+    stackatlas::Doclist decoded = stackatlas::decode_doclist(
+        reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+
     PostingList result;
-    std::size_t position = 0;
+    result.reserve(decoded.size());
 
-    auto take = [&](void* target, std::size_t size) {
-        if (position + size > bytes.size()) {
-            throw std::runtime_error("posting block is shorter than its length");
-        }
-
-        std::memcpy(target, bytes.data() + position, size);
-        position += size;
-    };
-
-    std::uint32_t docCount = 0;
-    take(&docCount, sizeof(docCount));
-
-    for (std::uint32_t i = 0; i < docCount; i++) {
+    for (auto& entry : decoded) {
         Posting posting;
-        std::uint16_t hitCount = 0;
-
-        take(&posting.docID, sizeof(posting.docID));
-        take(&hitCount, sizeof(hitCount));
-
-        posting.hits.resize(hitCount);
-
-        if (hitCount > 0) {
-            take(posting.hits.data(), hitCount * sizeof(std::uint16_t));
-        }
-
+        posting.docID = entry.doc_id;
+        posting.hits = std::move(entry.hits);
         result.push_back(std::move(posting));
     }
 
