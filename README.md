@@ -40,7 +40,7 @@ We use a hybrid C++ and Python design.
 | Language | Used for |
 | --- | --- |
 | C++17 | Lexicon, forward index, inverted index (later: barrels, search, ranking, Trie, semantic similarity) |
-| Python 3.12 | Dataset extraction and cleaning, tests |
+| Python 3.12 | Dataset extraction and cleaning, FastAPI wrapper, tests |
 | TypeScript / React | User interface (later deliverable) |
 
 ### Indexing pipeline
@@ -91,8 +91,12 @@ stackatlas/
 ├── python/
 │   ├── prepare_data.py            # Posts.xml -> docs.tsv, prints median word count
 │   ├── requirements.txt
+│   ├── api/
+│   │   ├── engine.py              # runs build_index and parses its output
+│   │   └── main.py                # FastAPI endpoints
 │   └── tests/
-│       └── test_prepare_data.py
+│       ├── test_prepare_data.py
+│       └── test_api.py
 ├── cpp/
 │   ├── CMakeLists.txt
 │   ├── src/
@@ -123,7 +127,7 @@ stackatlas/
 
 ## Requirements
 
-- Python 3.12 and `pip install lxml pytest`
+- Python 3.12 and `pip install -r python/requirements.txt` (lxml, pytest, fastapi, uvicorn, httpx)
 - A C++17 compiler (g++ 9+ or MSVC 2019+)
 - CMake 3.16+ (GoogleTest is downloaded automatically by CMake)
 
@@ -190,62 +194,13 @@ cd python && pytest
 cd cpp && ctest --test-dir build --output-on-failure
 ```
 
-## Output File Formats
+The API tests in `python/tests/test_api.py` need the `build_index` binary and an index of the sample data. If they are missing, those tests are skipped. Set the environment variables from step 7 to point at them.
 
-These are the final layouts of all index files.
+### 7. Run the API (FastAPI wrapper)
 
-| File | Contents |
-| --- | --- |
-| `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
-| `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length, shortOffset, shortLength |
-| `barrels.txt` | One line per inverted barrel: barrelID, firstWordID, endWordID (exclusive), numWords, postings |
-| `forward_XX.bin` | For each document with a word in this barrel: docID (uint32), numWords (uint32), then for each word sorted by wordID: wordID (uint32), numHits (uint16), then numHits hits (uint16 each) |
-| `full_KK.bin` | For each word of barrel KK in wordID order, one block: docCount (uint32), then for each document sorted by docID: docID (uint32), hitCount (uint16), then hitCount hits (uint16 each) |
-| `short_KK.bin` | Same layout, but only title and tag hits. Documents without such a hit and words without any are left out |
-| `full_KK.idx`, `short_KK.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in the matching .bin file), length (uint32, size of the block in bytes) |
+The wrapper in `python/api/` runs the C++ `build_index` binary and returns JSON, so the UI never touches the index files.
 
-Numbers are written field by field in the machine's native byte order (little endian on x86), so there is no struct padding. To look up a word, read its offset and length from `lexicon.txt` (the same values are in the .idx file), seek to `offset` in the .bin file and read `length` bytes. The whole file is never loaded. Hits are stored as plain uint16 values, their bit layout (3 bits field type, 13 bits position) comes from the forward index. See `docs/file_formats.md` for every file.
-
-## Team Contributions (Deliverable 2)
-
-| Member | Files / components | Git commits |
-| --- | --- | --- |
-| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | see `git log --author` |
-| Muhammad Taha Zahid | hits, forward_index, forward index test | see `git log --author` |
-| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | see `git log --author` |
-
-Commit history is the source of truth for individual contributions.
-
-## Git Workflow
-
-- Public GitHub repository, as required by the course
-- Feature branches merged through pull requests
-- Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`
-- Regular commits from every member
-
-## Windows build notes
-
-The old MinGW 6.3 is too old for C++17 and GoogleTest. Use MinGW 9 or newer (for example the WinLibs GCC) and the CMake from cmake.org, since the CMake bundled with some MinGW packages cannot download GoogleTest. Then build with:
-
-```
-cmake -S cpp -B build -G "MinGW Makefiles"
-cmake --build build
-build\run_tests.exe
-```
-
-## Academic Integrity and AI Use
-
-All code is written and understood by the team. AI assistants were used only as learning aids, in line with the course policy. Every member can explain the code they are responsible for.
-
-## License and Attribution
-
-- Code: Coursework, all rights reserved
-- Data: Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
-- References:
-  - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
-  - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
-  - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
-
-## Output file details
-Exact byte layouts of every index file are in [docs/file_formats.md](docs/file_formats.md).
-
+```bash
+pip install -r python/requirements.txt
+cd python
+uvicorn
