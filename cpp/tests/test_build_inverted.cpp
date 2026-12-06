@@ -166,6 +166,6 @@ TEST(BuildInvertedTest, EmptyBarrelsAreSkipped) {
 
     // hash is in both documents, only the tag hit of document 1 is in the short tier
     EXPECT_EQ(readFull(lexicon, 1).size(), 2u);
-    EXPECT_EQ(lexicon.info(1).shortLength, 4u + 4u + 2u + 2u);
+    EXPECT_EQ(lexicon.info(1).shortLength, 1u + 1u + 2u);
     EXPECT_EQ(lexicon.info(2).shortLength, 0u);
 }
