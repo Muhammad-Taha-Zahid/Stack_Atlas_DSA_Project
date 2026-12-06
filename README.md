@@ -56,12 +56,12 @@ Posts.xml (per site)
       |  build_index  pass 2
       v
   forward index (64 barrels, split by wordID range, 2-byte hits)
-      |  build_index  pass 3
+      |  build_index  pass 3  (barrels.txt cuts wordIDs into balanced barrels)
       v
-  inverted index (docID-sorted posting lists + offset table)
+  inverted barrels: full_KK.bin/.idx (all hits) + short_KK.bin/.idx (title and tag hits)
       |
       v
-  lexicon.txt (word, wordID, docFreq, barrelID, offset, length)
+  lexicon.txt (word, wordID, docFreq, barrelID, offset, length, shortOffset, shortLength)
 ```
 
 ### Key design choices
@@ -69,7 +69,10 @@ Posts.xml (per site)
 - Hits are 2 bytes: 3 bits for the field type (title, tag, question, answer, code) and 13 bits for the word position (capped at 8191).
 - No stemming. Tokens are lowercase alphanumeric, so they stay consistent with GloVe vectors and autocomplete later.
 - Stop words are indexed, so a query like "data structures and algorithms" can match all four words.
-- Forward index is split into 64 barrels by wordID range. Pass 3 reads the 64 forward barrels one after another and writes a single inverted index (inverted.bin + inverted.idx). Splitting the inverted index into barrels is planned for Deliverable 3.
+- Forward index is split into 64 barrels by equal wordID ranges. wordIDs are given in first-seen order, so common words get small IDs and equal ranges would make the first barrels huge.
+- The inverted index uses its own barrels (Deliverable 3). `BarrelMap::balanced` cuts the wordIDs into 64 contiguous ranges that hold about the same number of postings (sum of docFreq). Ranges stay contiguous, so offset tables stay sorted by wordID. The ranges are saved in `barrels.txt`.
+- Pass 3 builds one inverted barrel at a time. For barrel k it reads only the forward barrels that touch its wordID range, keeps the words inside the range and writes two tiers: `full_KK` (every hit) and `short_KK` (title and tag hits only), as in Brin and Page section 4.2.6.
+- A query does not load whole barrels. `BarrelLoader` takes the query words, reads barrelID, offset and length from the lexicon, opens only the barrel files of those words and reads only their blocks. It reads the short tier first. If fewer than 10 documents contain all the words, it reads the full tier of the same words too. It reports how many barrel files it opened and how many bytes it read.
 - Posting lists are sorted by docID, which makes multi-word intersection fast in a later deliverable.
 
 ## Repository Structure
@@ -100,11 +103,21 @@ stackatlas/
 │   │   ├── hits.hpp/.cpp
 │   │   ├── forward_index.hpp/.cpp
 │   │   ├── inverted_index.hpp/.cpp
-│   │   └── main.cpp               # build_index: build + --lookup
+│   │   ├── barrels.hpp/.cpp       # BarrelMap: balanced wordID ranges, barrels.txt
+│   │   ├── tiers.hpp/.cpp         # short and full tier, barrel file names
+│   │   ├── build_inverted.hpp/.cpp # pass 3, one inverted barrel at a time
+│   │   ├── lookup_word.hpp/.cpp   # one word from its full barrel
+│   │   ├── barrel_loader.hpp/.cpp # selective loading for a query, with stats
+│   │   └── main.cpp               # build_index: build, --lookup, --query
 │   └── tests/                     # GoogleTest
 │       ├── test_tokenizer.cpp
 │       ├── test_forward_index.cpp
-│       └── test_inverted_index.cpp
+│       ├── test_inverted_index.cpp
+│       ├── test_barrels.cpp
+│       ├── test_tiers.cpp
+│       ├── test_build_inverted.cpp
+│       ├── test_lookup_word.cpp
+│       └── test_barrel_loader.cpp
 └── output/                        # generated index files (git-ignored)
 ```
 
@@ -149,7 +162,7 @@ cmake --build build --config Release
 ./build/build_index --docs ../output/docs.tsv --out ../output
 ```
 
-This runs all three passes and writes the lexicon, 64 forward barrels, the inverted index with its offset table, and `lexicon.txt`.
+This runs all three passes and writes 64 forward barrels, the inverted barrels (`full_KK` and `short_KK`, each with its offset table), `barrels.txt` and `lexicon.txt`.
 
 ### 4. Look up a word (demo)
 
@@ -157,9 +170,17 @@ This runs all three passes and writes the lexicon, 64 forward barrels, the inver
 ./build/build_index --out ../output --lookup python
 ```
 
-Prints the docIDs that contain the word, with each hit's field type and position.
+Prints the docIDs that contain the word, with each hit's field type and position. It reads one block of one full barrel.
 
-### 5. Run tests
+### 5. Load only the barrels of a query (demo)
+
+```bash
+./build/build_index --out ../output --query "binary search tree"
+```
+
+Prints how many documents each word has, which tier was used and how many documents contain all the words. The last line shows how many barrel files were opened and how many bytes were read, for example `barrels opened: 4 (2 short, 2 full), bytes read: 142 (52 short, 90 full)`.
+
+### 6. Run tests
 
 ```bash
 # Python
@@ -176,12 +197,14 @@ These are the final layouts of all index files.
 | File | Contents |
 | --- | --- |
 | `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
-| `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length |
+| `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length, shortOffset, shortLength |
+| `barrels.txt` | One line per inverted barrel: barrelID, firstWordID, endWordID (exclusive), numWords, postings |
 | `forward_XX.bin` | For each document with a word in this barrel: docID (uint32), numWords (uint32), then for each word sorted by wordID: wordID (uint32), numHits (uint16), then numHits hits (uint16 each) |
-| `inverted.bin` | For each word in wordID order, one block: docCount (uint32), then for each document sorted by docID: docID (uint32), hitCount (uint16), then hitCount hits (uint16 each) |
-| `inverted.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in inverted.bin), length (uint32, size of the block in bytes) |
+| `full_KK.bin` | For each word of barrel KK in wordID order, one block: docCount (uint32), then for each document sorted by docID: docID (uint32), hitCount (uint16), then hitCount hits (uint16 each) |
+| `short_KK.bin` | Same layout, but only title and tag hits. Documents without such a hit and words without any are left out |
+| `full_KK.idx`, `short_KK.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in the matching .bin file), length (uint32, size of the block in bytes) |
 
-Numbers are written field by field in the machine's native byte order (little endian on x86), so there is no struct padding. To look up a word, read its entry from `inverted.idx`, seek to `offset` in `inverted.bin` and read `length` bytes. The whole file is never loaded. Hits are stored as plain uint16 values, their bit layout (3 bits field type, 13 bits position) comes from the forward index.
+Numbers are written field by field in the machine's native byte order (little endian on x86), so there is no struct padding. To look up a word, read its offset and length from `lexicon.txt` (the same values are in the .idx file), seek to `offset` in the .bin file and read `length` bytes. The whole file is never loaded. Hits are stored as plain uint16 values, their bit layout (3 bits field type, 13 bits position) comes from the forward index. See `docs/file_formats.md` for every file.
 
 ## Team Contributions (Deliverable 2)
 
@@ -222,3 +245,7 @@ All code is written and understood by the team. AI assistants were used only as 
   - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
   - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
   - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
+
+## Output file details
+Exact byte layouts of every index file are in [docs/file_formats.md](docs/file_formats.md).
+
