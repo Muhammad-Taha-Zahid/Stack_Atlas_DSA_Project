@@ -2,15 +2,15 @@
 
 A multi-community search engine built on the Brin and Page design. CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
 
-StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and a single inverted index. All index data is stored in our own files. No database is used.
+StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and an inverted index split into barrels, so a query only loads the parts of the index that hold its words. All index data is stored in our own files. No database is used.
 
 ## Team
 
-| Member | Reg. No. | Main responsibility (Deliverable 2) |
-| --- | --- | --- |
-| Uswa Fatima | 575207 | Data preparation (Python), sample data, tokenizer, lexicon, build pipeline (`main.cpp`) |
-| Muhammad Taha Zahid | 552980 | Hit packing, forward index |
-| Muhammad Asadullah | 576339 | Inverted index, CMake, tests |
+| Member | Reg. No. | Deliverable 2 | Deliverable 3 |
+| --- | --- | --- | --- |
+| Uswa Fatima | 575207 | Data preparation (Python), sample data, tokenizer, lexicon, build pipeline (`main.cpp`) | Balanced barrel boundaries (`barrels.txt`), short and full tiers, lexicon offsets, regression test, README results |
+| Muhammad Taha Zahid | 552980 | Hit packing, forward index | VarInt and delta encoding of posting lists (`barrel_codec.hpp`), decoding in the loader |
+| Muhammad Asadullah | 576339 | Inverted index, CMake, tests | Pass 3 one barrel at a time, `BarrelLoader` with read stats, `--query`, FastAPI wrapper |
 
 ## Project Status
 
@@ -18,8 +18,8 @@ StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exc
 | --- | --- | --- | --- |
 | 1 | Project proposal | 15 Nov 2026 | Done |
 | 2 | Lexicon, forward index, inverted index | 29 Nov 2026 | Done |
-| 3 | Barrels | 6 Dec 2026 | Current |
-| 4 | Complete submission | 16 Dec 2026 | Planned |
+| 3 | Barrels | 6 Dec 2026 | Done |
+| 4 | Complete submission | 16 Dec 2026 | Current |
 | 5 | Presentation and viva | 18 Dec 2026 | Planned |
 
 ## Dataset
@@ -74,6 +74,47 @@ Posts.xml (per site)
 - Pass 3 builds one inverted barrel at a time. For barrel k it reads only the forward barrels that touch its wordID range, keeps the words inside the range and writes two tiers: `full_KK` (every hit) and `short_KK` (title and tag hits only), as in Brin and Page section 4.2.6.
 - A query does not load whole barrels. `BarrelLoader` takes the query words, reads barrelID, offset and length from the lexicon, opens only the barrel files of those words and reads only their blocks. It reads the short tier first. If fewer than 10 documents contain all the words, it reads the full tier of the same words too. It reports how many barrel files it opened and how many bytes it read.
 - Posting lists are sorted by docID, which makes multi-word intersection fast in a later deliverable.
+- Posting lists are compressed: each docID is stored as the gap from the previous docID, and gaps and hit counts are written as base-128 VarInts (1 byte for values below 128). Hits stay 2 bytes.
+
+## Barrel Results (Deliverable 3)
+
+Measured on the sample data in `data/sample/` (66 documents, 1,711 words, 5,362 postings, 7,906 hits). Run `build_index` and `--query` as in "How to Run" to get the same numbers.
+
+### Balancing
+
+Postings per barrel, 64 barrels. Equal ranges is the Deliverable 2 split (same number of words per barrel). Balanced is `BarrelMap::balanced` (same number of postings per barrel).
+
+| Split | Smallest barrel | Average | Largest barrel | Largest / average |
+| --- | --- | --- | --- | --- |
+| Equal wordID ranges | 26 | 83.8 | 356 | 4.25 |
+| Balanced by postings | 69 | 83.8 | 139 | 1.66 |
+
+On disk, the forward barrels (equal ranges) go from 88 to 4,264 bytes. The balanced inverted `full_KK.bin` barrels go from 316 to 1,108 bytes.
+
+### Encoding
+
+| Inverted index | Size |
+| --- | --- |
+| Deliverable 2 layout (uint32 docID, uint16 hit count, uint16 hits) | 54,828 bytes |
+| VarInt + delta, all 64 `full_KK.bin` files | 26,536 bytes (48 percent) |
+| VarInt + delta, all 64 `short_KK.bin` files (title and tag hits) | 3,248 bytes |
+
+### Selective loading
+
+Each query below reads only the blocks of its own words. Every other barrel is never opened.
+
+| Query | Barrel files opened | Bytes read |
+| --- | --- | --- |
+| `algorithm` | 2 (1 short, 1 full) | 54 |
+| `graph` | 2 (1 short, 1 full) | 32 |
+| `binary search tree` | 2 (1 short, 1 full) | 172 |
+| `bread flour yeast` | 5 (2 short, 3 full) | 106 |
+
+The three words of `binary search tree` have nearby wordIDs, so they share one barrel. The short tier is read first. On the small sample fewer than 10 documents match, so the full tier is read too.
+
+### Correctness
+
+`cpp/tests/test_barrels_regression.cpp` builds the sample index both ways: the Deliverable 2 way (one inverted file with every word) and the barrel way. It checks that every word gets the same documents and hits from its barrel, that every short list is the full list with only title and tag hits, and that a one-word query opens at most one barrel file per tier.
 
 ## Repository Structure
 
@@ -121,7 +162,9 @@ stackatlas/
 │       ├── test_tiers.cpp
 │       ├── test_build_inverted.cpp
 │       ├── test_lookup_word.cpp
-│       └── test_barrel_loader.cpp
+│       ├── test_barrel_loader.cpp
+│       ├── test_barrel_codec.cpp
+│       └── test_barrels_regression.cpp   # barrels give the same lists as one inverted file
 └── output/                        # generated index files (git-ignored)
 ```
 
@@ -203,4 +246,63 @@ The wrapper in `python/api/` runs the C++ `build_index` binary and returns JSON,
 ```bash
 pip install -r python/requirements.txt
 cd python
-uvicorn
+uvicorn api.main:app --reload
+```
+
+Open http://127.0.0.1:8000/docs to try the endpoints: `/search?q=binary+search+tree`, `/lookup/{word}`, `/doc/{doc_id}` and `/health`. By default the API uses `cpp/build/build_index`, `output/` and `output/docs.tsv`. Set `STACKATLAS_BIN`, `STACKATLAS_INDEX` and `STACKATLAS_DOCS` to use other paths.
+
+## Output File Formats
+
+These are the final layouts of all index files.
+
+| File | Contents |
+| --- | --- |
+| `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
+| `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length, shortOffset, shortLength |
+| `barrels.txt` | One line per inverted barrel: barrelID, firstWordID, endWordID (exclusive), numWords, postings |
+| `forward_XX.bin` | For each document with a word in this barrel: docID (uint32), numWords (uint32), then for each word sorted by wordID: wordID (uint32), numHits (uint16), then numHits hits (uint16 each) |
+| `full_KK.bin` | For each word of barrel KK in wordID order, one block. For each document sorted by docID: docID gap (VarInt, the first one is the docID itself), hitCount (VarInt), then hitCount hits (uint16 each) |
+| `short_KK.bin` | Same layout, but only title and tag hits. Documents without such a hit and words without any are left out |
+| `full_KK.idx`, `short_KK.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in the matching .bin file), length (uint32, size of the block in bytes) |
+
+Numbers are written field by field in the machine's native byte order (little endian on x86), so there is no struct padding. To look up a word, read its offset and length from `lexicon.txt` (the same values are in the .idx file), seek to `offset` in the .bin file and read `length` bytes. The whole file is never loaded. Exact byte layouts of every index file are in [docs/file_formats.md](docs/file_formats.md).
+
+## Team Contributions
+
+| Member | Deliverable 2 | Deliverable 3 |
+| --- | --- | --- |
+| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | `barrels.hpp/.cpp`, `tiers.hpp/.cpp`, lexicon offset columns, barrel and tier tests, regression test |
+| Muhammad Taha Zahid | hits, forward_index, forward index test | `barrel_codec.hpp`, codec in the writer and the loader, codec tests, file format docs |
+| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | `build_inverted`, `lookup_word`, `barrel_loader`, `--query`, FastAPI wrapper and its tests |
+
+Commit history is the source of truth for individual contributions (`git log --author`).
+
+## Git Workflow
+
+- Public GitHub repository, as required by the course
+- Feature branches merged through pull requests
+- Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`
+- Regular commits from every member
+
+## Windows build notes
+
+The old MinGW 6.3 is too old for C++17 and GoogleTest. Use MinGW 9 or newer (for example the WinLibs GCC) and the CMake from cmake.org, since the CMake bundled with some MinGW packages cannot download GoogleTest. Then build with:
+
+```
+cmake -S cpp -B build -G "MinGW Makefiles"
+cmake --build build
+build\run_tests.exe
+```
+
+## Academic Integrity and AI Use
+
+All code is written and understood by the team. AI assistants were used only as learning aids, in line with the course policy. Every member can explain the code they are responsible for.
+
+## License and Attribution
+
+- Code: Coursework, all rights reserved
+- Data: Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
+- References:
+  - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
+  - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
+  - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
