@@ -1,11 +1,10 @@
 #include "lookup_word.hpp"
 
 #include <cctype>
-#include <iomanip>
 #include <iostream>
-#include <sstream>
 
 #include "hits.hpp"
+#include "tiers.hpp"
 
 
 static std::string lowerCase(const std::string& text) {
@@ -16,13 +15,6 @@ static std::string lowerCase(const std::string& text) {
     }
 
     return result;
-}
-
-
-static std::string barrelNumber(int barrelID) {
-    std::ostringstream text;
-    text << std::setw(2) << std::setfill('0') << barrelID;
-    return text.str();
 }
 
 
@@ -46,8 +38,7 @@ PostingList findPostings(const Lexicon& lexicon, const std::string& outDir,
     entry.offset = info.offset;
     entry.length = info.length;
 
-    std::string binPath = outDir + "/inverted/inv_" +
-                          barrelNumber(static_cast<int>(info.barrelID)) + ".bin";
+    std::string binPath = barrelFile(outDir, Tier::Full, static_cast<int>(info.barrelID), "bin");
 
     return lookupWord(binPath, entry);
 }

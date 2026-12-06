@@ -4,11 +4,12 @@
 #include <vector>
 
 #include "../src/lookup_word.hpp"
+#include "../src/tiers.hpp"
 
 
 // I made this test with a fake lexicon: python lives in barrel 3, list has no posting list
 TEST(LookupWordTest, FindsPostingsFromTheRightBarrel) {
-    std::filesystem::create_directories("test_out/inverted");
+    std::filesystem::create_directories("test_out");
 
     Lexicon lexicon;
     std::uint32_t pythonID = lexicon.addWord("python");
@@ -19,11 +20,11 @@ TEST(LookupWordTest, FindsPostingsFromTheRightBarrel) {
     addPosting(index, pythonID, 1, {5, 6});
     sortPostings(index);
 
-    ASSERT_TRUE(writeInverted(index, "test_out/inverted/inv_03.bin",
-                              "test_out/inverted/inv_03.idx"));
+    ASSERT_TRUE(writeInverted(index, barrelFile("test_out", Tier::Full, 3, "bin"),
+                              barrelFile("test_out", Tier::Full, 3, "idx")));
 
     std::vector<IndexEntry> entries;
-    ASSERT_TRUE(readIdx("test_out/inverted/inv_03.idx", entries));
+    ASSERT_TRUE(readIdx(barrelFile("test_out", Tier::Full, 3, "idx"), entries));
     ASSERT_EQ(entries.size(), 1u);
 
     WordInfo& info = lexicon.info(pythonID);
