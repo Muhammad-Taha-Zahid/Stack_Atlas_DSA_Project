@@ -5,6 +5,9 @@
 //   build_index --out index --lookup quicksort                print the posting list of one word
 //   build_index --out index --query "binary search tree"      load only the barrels of these words
 //   build_index --out index --search "binary search tree"     rank matching documents and show metadata
+//   build_index --out index --suggest "binary tr"             autocomplete the last word
+//   build_index --out index --similar "car" --glove <file>    words with a similar meaning
+//   build_index --out index --serve [--glove <file>]          keep the index loaded, commands on stdin
 #include <algorithm>
 #include <chrono>
 #include <exception>
@@ -24,7 +27,9 @@
 #include "lexicon.hpp"
 #include "lookup_word.hpp"
 #include "search.hpp"
+#include "semantic.hpp"
 #include "tokenizer.hpp"
+#include "trie.hpp"
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -38,7 +43,7 @@ std::map<std::string, std::string> parseArgs(int argc, char** argv) {
     std::map<std::string, std::string> args;
     for (int i = 1; i < argc; ++i) {
         std::string key = argv[i];
-        if (key == "--and") {
+        if (key == "--and" || key == "--serve") {
             args[key] = "1";
         } else if (i + 1 < argc) {
             args[key] = argv[++i];
@@ -52,7 +57,10 @@ int usage() {
                  "  build_index --docs <docs.tsv> --out <index_dir>\n"
                  "  build_index --out <index_dir> --lookup <word>\n"
                  "  build_index --out <index_dir> --query \"<words>\"\n"
-                 "  build_index --out <index_dir> --search \"<words>\" [--top <k>] [--and]\n";
+                 "  build_index --out <index_dir> --search \"<words>\" [--top <k>] [--and]\n"
+                 "  build_index --out <index_dir> --suggest \"<text>\"\n"
+                 "  build_index --out <index_dir> --similar \"<words>\" --glove <file>\n"
+                 "  build_index --out <index_dir> --serve [--glove <file>]\n";
     return 1;
 }
 
@@ -87,7 +95,7 @@ int buildAll(const std::string& docsPath, const std::string& outDir) {
     return 0;
 }
 
-int lookup(const std::string& outDir, const std::string& rawWord) {
+int lookup(const Lexicon& lexicon, const std::string& outDir, const std::string& rawWord) {
     std::vector<std::string> tokens = tokenize(rawWord);
     if (tokens.empty()) {
         std::cout << "\"" << rawWord << "\" is not a searchable word\n";
@@ -95,8 +103,6 @@ int lookup(const std::string& outDir, const std::string& rawWord) {
     }
     const std::string& word = tokens[0];
 
-    Lexicon lexicon;
-    lexicon.load(outDir + "/lexicon.txt");
     std::uint32_t wordID = lexicon.find(word);
     if (wordID == Lexicon::kNotFound) {
         std::cout << "\"" << word << "\" is not in the lexicon\n";
@@ -122,15 +128,12 @@ int lookup(const std::string& outDir, const std::string& rawWord) {
 }
 
 // loads only the barrels the query words need and prints what that cost
-int query(const std::string& outDir, const std::string& rawQuery) {
+int query(const Lexicon& lexicon, const std::string& outDir, const std::string& rawQuery) {
     std::vector<std::string> words = tokenize(rawQuery);
     if (words.empty()) {
         std::cout << "\"" << rawQuery << "\" has no searchable words\n";
         return 0;
     }
-
-    Lexicon lexicon;
-    lexicon.load(outDir + "/lexicon.txt");
 
     BarrelLoader loader(lexicon, outDir);
     QueryLists result = loader.load(words);
@@ -187,14 +190,73 @@ int search(const std::string& outDir, const std::string& rawQuery,
               << "bytes read: " << response.loadStats.bytesRead() << "\n";
     return 0;
 }
+Lexicon loadLexicon(const std::string& outDir) {
+    Lexicon lexicon;
+    lexicon.load(outDir + "/lexicon.txt");
+    return lexicon;
+}
+
+void printSuggestions(const Trie& trie, const std::string& text) {
+    for (const std::string& s : trie.suggest(text)) std::cout << s << "\n";
+}
+
+// one line per pair: query word, similar word, cosine similarity
+void printSimilar(const SemanticIndex& semantic, const std::string& text) {
+    for (const std::string& word : tokenize(text)) {
+        for (const Similar& s : semantic.similar(word)) {
+            std::cout << word << "\t" << s.word << "\t" << s.similarity << "\n";
+        }
+    }
+}
+
+// Loads the lexicon, trie and vectors once, then answers "command<TAB>text" lines.
+// Every answer ends with a line holding a single "." so the caller knows it is complete.
+int serve(const std::string& outDir, const std::string& glovePath) {
+    Lexicon lexicon = loadLexicon(outDir);
+    Trie trie(lexicon);
+    SemanticIndex semantic;
+    if (!glovePath.empty()) semantic.load(glovePath, lexicon);
+
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::size_t tab = line.find('\t');
+        std::string command = line.substr(0, tab);
+        std::string text = tab == std::string::npos ? "" : line.substr(tab + 1);
+        try {
+            if (command == "suggest") printSuggestions(trie, text);
+            else if (command == "similar") printSimilar(semantic, text);
+            else if (command == "lookup") lookup(lexicon, outDir, text);
+            else if (command == "query") query(lexicon, outDir, text);
+        } catch (const std::exception& e) {
+            std::cout << "error: " << e.what() << "\n";
+        }
+        std::cout << "." << std::endl;  // endl flushes
+    }
+    return 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
     std::map<std::string, std::string> args = parseArgs(argc, argv);
     if (!args.count("--out")) return usage();
     try {
-        if (args.count("--lookup")) return lookup(args["--out"], args["--lookup"]);
-        if (args.count("--query")) return query(args["--out"], args["--query"]);
+        if (args.count("--serve")) return serve(args["--out"], args["--glove"]);
+        if (args.count("--lookup"))
+            return lookup(loadLexicon(args["--out"]), args["--out"], args["--lookup"]);
+        if (args.count("--query"))
+            return query(loadLexicon(args["--out"]), args["--out"], args["--query"]);
+        if (args.count("--suggest")) {
+            Lexicon lexicon = loadLexicon(args["--out"]);
+            printSuggestions(Trie(lexicon), args["--suggest"]);
+            return 0;
+        }
+        if (args.count("--similar")) {
+            Lexicon lexicon = loadLexicon(args["--out"]);
+            SemanticIndex semantic;
+            semantic.load(args["--glove"], lexicon);
+            printSimilar(semantic, args["--similar"]);
+            return 0;
+        }
         if (args.count("--search")) {
             std::size_t topK = args.count("--top") ? static_cast<std::size_t>(std::stoul(args["--top"])) : 10;
             bool requireAll = args.count("--and") > 0;
