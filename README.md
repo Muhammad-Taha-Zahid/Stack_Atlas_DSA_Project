@@ -4,13 +4,22 @@ A multi-community search engine built on the Brin and Page design. CS-250 Data S
 
 StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and an inverted index split into barrels, so a query only loads the parts of the index that hold its words. All index data is stored in our own files. No database is used.
 
+## Live Demo
+
+| Part | URL |
+| --- | --- |
+| Web UI (Vercel) | https://ui-gamma-flax.vercel.app |
+| API (Render) | https://stackatlas-api.onrender.com (try `/health`, `/docs`, `/search?q=bread+flour+yeast`) |
+
+The deployed demo runs on the small sample data (66 documents). The API runs on a free Render instance that sleeps when idle, so the first request after a pause can take up to a minute.
+
 ## Team
 
 | Member | Reg. No. | Deliverable 2 | Deliverable 3 |
 | --- | --- | --- | --- |
+| Muhammad Asadullah | 576339 | Inverted index, CMake, tests | Pass 3 one barrel at a time, `BarrelLoader` with read stats, `--query`, FastAPI wrapper |
 | Uswa Fatima | 575207 | Data preparation (Python), sample data, tokenizer, lexicon, build pipeline (`main.cpp`) | Balanced barrel boundaries (`barrels.txt`), short and full tiers, lexicon offsets, regression test, README results |
 | Muhammad Taha Zahid | 552980 | Hit packing, forward index | VarInt and delta encoding of posting lists (`barrel_codec.hpp`), decoding in the loader |
-| Muhammad Asadullah | 576339 | Inverted index, CMake, tests | Pass 3 one barrel at a time, `BarrelLoader` with read stats, `--query`, FastAPI wrapper |
 
 ## Project Status
 
@@ -35,13 +44,24 @@ The full dump is not stored in this repo. Only a small sample is included in `da
 
 ## Architecture
 
-We use a hybrid C++ and Python design.
+We use a hybrid C++ and Python design with a React front end.
 
-| Language | Used for |
+| Layer | Used for |
 | --- | --- |
-| C++17 | Lexicon, forward index, inverted index (later: barrels, search, ranking, Trie, semantic similarity) |
+| C++17 | Lexicon, forward index, inverted index in barrels, tiers, selective loading, document store, ranking |
 | Python 3.12 | Dataset extraction and cleaning, FastAPI wrapper, tests |
-| TypeScript / React | User interface (later deliverable) |
+| React (Vite) | Web UI: search, autocomplete, pagination, add content page |
+| Docker, Render, Vercel | Deployment of the API and the UI |
+
+```
+Browser (React UI, Vercel)
+      |  HTTPS, JSON
+      v
+FastAPI (python/api, Docker on Render)
+      |  runs the C++ program and parses its output
+      v
+build_index (C++)  ->  lexicon.txt + barrels (full_KK / short_KK)
+```
 
 ### Indexing pipeline
 
@@ -73,8 +93,32 @@ Posts.xml (per site)
 - The inverted index uses its own barrels (Deliverable 3). `BarrelMap::balanced` cuts the wordIDs into 64 contiguous ranges that hold about the same number of postings (sum of docFreq). Ranges stay contiguous, so offset tables stay sorted by wordID. The ranges are saved in `barrels.txt`.
 - Pass 3 builds one inverted barrel at a time. For barrel k it reads only the forward barrels that touch its wordID range, keeps the words inside the range and writes two tiers: `full_KK` (every hit) and `short_KK` (title and tag hits only), as in Brin and Page section 4.2.6.
 - A query does not load whole barrels. `BarrelLoader` takes the query words, reads barrelID, offset and length from the lexicon, opens only the barrel files of those words and reads only their blocks. It reads the short tier first. If fewer than 10 documents contain all the words, it reads the full tier of the same words too. It reports how many barrel files it opened and how many bytes it read.
-- Posting lists are sorted by docID, which makes multi-word intersection fast in a later deliverable.
+- Posting lists are sorted by docID, which makes multi-word intersection fast.
 - Posting lists are compressed: each docID is stored as the gap from the previous docID, and gaps and hit counts are written as base-128 VarInts (1 byte for values below 128). Hits stay 2 bytes.
+
+## Search and Ranking
+
+`build_index --search` (class `SearchEngine`) loads the posting lists of the query words through `BarrelLoader`, intersects or merges them, scores the candidate documents and reads the title, tags and a snippet of the top results from a direct-seek document store (`DocStore`).
+
+The score adds up, for every query word in a document:
+
+- a weight for the field of each hit: title 5.0, tag 4.0, question 2.0, answer 1.5, code 1.0
+- a proximity bonus when query words are close to each other (adjacent words get the biggest bonus)
+- a small bonus for hits near the start of a field
+
+The weights are in `ScoreWeights` in `cpp/src/search.hpp`. The `/search` endpoint of the API ranks by the field of the matching hits (title, then tag, then question, then answer and code).
+
+## Web UI
+
+The React UI is in `ui/` (Vite). It has:
+
+- a search box with an autocomplete dropdown (keyboard support, ARIA combobox)
+- results with title, site, tags and the fields that matched, paginated 10 per page
+- the number of barrel files opened and bytes read for each query
+- an "Add content" page with a form and file upload (JSON or plain text)
+- a responsive layout and visible keyboard focus, skip link and labelled inputs
+
+The autocomplete calls `GET /suggest?q=` and the add page calls `POST /add`. Until those endpoints are available the UI uses a small fallback list for suggestions and shows the server error on the add page.
 
 ## Barrel Results (Deliverable 3)
 
@@ -86,7 +130,7 @@ Postings per barrel, 64 barrels. Equal ranges is the Deliverable 2 split (same n
 
 | Split | Smallest barrel | Average | Largest barrel | Largest / average |
 | --- | --- | --- | --- | --- |
-| Equal wordID ranges | 26 | 83.8 | 356 | 4.25 |
+| Equal wordID ranges | 10 | 83.8 | 356 | 4.25 |
 | Balanced by postings | 69 | 83.8 | 139 | 1.66 |
 
 On disk, the forward barrels (equal ranges) go from 88 to 4,264 bytes. The balanced inverted `full_KK.bin` barrels go from 316 to 1,108 bytes.
@@ -118,17 +162,19 @@ The three words of `binary search tree` have nearby wordIDs, so they share one b
 
 ## Repository Structure
 
-Update this section if file names change.
-
 ```
 stackatlas/
 ├── README.md
+├── Dockerfile                     # builds build_index and the sample index, runs the API
+├── .dockerignore
 ├── .gitignore
 ├── data/
 │   └── sample/
 │       ├── cs.stackexchange.com/Posts.xml
 │       ├── cooking.stackexchange.com/Posts.xml
 │       └── docs.tsv               # output of prepare_data.py
+├── docs/
+│   └── file_formats.md            # exact byte layout of every index file
 ├── python/
 │   ├── prepare_data.py            # Posts.xml -> docs.tsv, prints median word count
 │   ├── requirements.txt
@@ -138,6 +184,14 @@ stackatlas/
 │   └── tests/
 │       ├── test_prepare_data.py
 │       └── test_api.py
+├── ui/                            # React UI (Vite)
+│   ├── package.json
+│   ├── .env.production            # API URL used by the production build
+│   └── src/
+│       ├── main.jsx
+│       ├── App.jsx                # search page, autocomplete, pagination, add content page
+│       ├── api.js                 # calls to the API
+│       └── index.css
 ├── cpp/
 │   ├── CMakeLists.txt
 │   ├── src/
@@ -150,21 +204,14 @@ stackatlas/
 │   │   ├── inverted_index.hpp/.cpp
 │   │   ├── barrels.hpp/.cpp       # BarrelMap: balanced wordID ranges, barrels.txt
 │   │   ├── tiers.hpp/.cpp         # short and full tier, barrel file names
+│   │   ├── barrel_codec.hpp       # VarInt and delta encoding of posting lists
 │   │   ├── build_inverted.hpp/.cpp # pass 3, one inverted barrel at a time
 │   │   ├── lookup_word.hpp/.cpp   # one word from its full barrel
 │   │   ├── barrel_loader.hpp/.cpp # selective loading for a query, with stats
-│   │   └── main.cpp               # build_index: build, --lookup, --query
-│   └── tests/                     # GoogleTest
-│       ├── test_tokenizer.cpp
-│       ├── test_forward_index.cpp
-│       ├── test_inverted_index.cpp
-│       ├── test_barrels.cpp
-│       ├── test_tiers.cpp
-│       ├── test_build_inverted.cpp
-│       ├── test_lookup_word.cpp
-│       ├── test_barrel_loader.cpp
-│       ├── test_barrel_codec.cpp
-│       └── test_barrels_regression.cpp   # barrels give the same lists as one inverted file
+│   │   ├── doc_store.hpp/.cpp     # direct-seek document metadata
+│   │   ├── search.hpp/.cpp        # ranking and retrieval engine
+│   │   └── main.cpp               # build_index: build, --lookup, --query, --search
+│   └── tests/                     # GoogleTest (59 tests in 15 suites)
 └── output/                        # generated index files (git-ignored)
 ```
 
@@ -173,6 +220,7 @@ stackatlas/
 - Python 3.12 and `pip install -r python/requirements.txt` (lxml, pytest, fastapi, uvicorn, httpx)
 - A C++17 compiler (g++ 9+ or MSVC 2019+)
 - CMake 3.16+ (GoogleTest is downloaded automatically by CMake)
+- Node.js 20+ and npm, only for the UI
 
 ## How to Run
 
@@ -203,6 +251,8 @@ cmake -S . -B build
 cmake --build build --config Release
 ```
 
+If you pull new `.cpp` files, run the `cmake -S ... -B ...` line again. CMake only looks for new files when it configures.
+
 ### 3. Build the indexes
 
 ```bash
@@ -227,7 +277,15 @@ Prints the docIDs that contain the word, with each hit's field type and position
 
 Prints how many documents each word has, which tier was used and how many documents contain all the words. The last line shows how many barrel files were opened and how many bytes were read, for example `barrels opened: 4 (2 short, 2 full), bytes read: 142 (52 short, 90 full)`.
 
-### 6. Run tests
+### 6. Search with ranking (demo)
+
+```bash
+./build/build_index --out ../output --search "binary search tree" --top 5
+```
+
+Adds `--and` to return only documents that contain every query word. Prints the ranked documents with score, tags and a snippet.
+
+### 7. Run tests
 
 ```bash
 # Python
@@ -237,9 +295,9 @@ cd python && pytest
 cd cpp && ctest --test-dir build --output-on-failure
 ```
 
-The API tests in `python/tests/test_api.py` need the `build_index` binary and an index of the sample data. If they are missing, those tests are skipped. Set the environment variables from step 7 to point at them.
+The API tests in `python/tests/test_api.py` need the `build_index` binary and an index of the sample data. If they are missing, those tests are skipped. Set the environment variables from step 8 to point at them.
 
-### 7. Run the API (FastAPI wrapper)
+### 8. Run the API (FastAPI wrapper)
 
 The wrapper in `python/api/` runs the C++ `build_index` binary and returns JSON, so the UI never touches the index files.
 
@@ -250,6 +308,35 @@ uvicorn api.main:app --reload
 ```
 
 Open http://127.0.0.1:8000/docs to try the endpoints: `/search?q=binary+search+tree`, `/lookup/{word}`, `/doc/{doc_id}` and `/health`. By default the API uses `cpp/build/build_index`, `output/` and `output/docs.tsv`. Set `STACKATLAS_BIN`, `STACKATLAS_INDEX` and `STACKATLAS_DOCS` to use other paths.
+
+| Endpoint | What it returns |
+| --- | --- |
+| `GET /search?q=&limit=&offset=` | Documents that contain all query words, ranked by the field of the hits, with `total`, the page of results and the barrel and byte statistics of the loader |
+| `GET /lookup/{word}` | The posting list of one word |
+| `GET /doc/{id}` | Title, site and tags of one document |
+| `GET /health` | Whether the binary and the index were found, and the number of documents |
+
+### 9. Run the UI
+
+```bash
+cd ui
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The UI calls the API at `http://127.0.0.1:8000` by default. Set `VITE_API_URL` to use another API. `npm run build` creates the production build in `ui/dist`, using the URL in `ui/.env.production`.
+
+## Deployment
+
+- **API:** the `Dockerfile` in the repository root installs g++ and CMake, builds `build_index`, builds the index from `data/sample/docs.tsv` and starts `uvicorn` on `$PORT`. It is deployed as a Docker web service on Render (free instance).
+- **UI:** `ui/` is deployed on Vercel with the Vercel CLI (`npx vercel --prod` from the `ui` folder). The production build gets the API address from `ui/.env.production`.
+
+To run the API with Docker locally:
+
+```bash
+docker build -t stackatlas-api .
+docker run -p 8000:8000 stackatlas-api
+```
 
 ## Output File Formats
 
@@ -269,11 +356,11 @@ Numbers are written field by field in the machine's native byte order (little en
 
 ## Team Contributions
 
-| Member | Deliverable 2 | Deliverable 3 |
-| --- | --- | --- |
-| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | `barrels.hpp/.cpp`, `tiers.hpp/.cpp`, lexicon offset columns, barrel and tier tests, regression test |
-| Muhammad Taha Zahid | hits, forward_index, forward index test | `barrel_codec.hpp`, codec in the writer and the loader, codec tests, file format docs |
-| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | `build_inverted`, `lookup_word`, `barrel_loader`, `--query`, FastAPI wrapper and its tests |
+| Member | Deliverable 2 | Deliverable 3 | Deliverable 4 |
+| --- | --- | --- | --- |
+| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | `build_inverted`, `lookup_word`, `barrel_loader`, `--query`, FastAPI wrapper and its tests | React UI, Dockerfile, deployment on Render and Vercel, final README |
+| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | `barrels.hpp/.cpp`, `tiers.hpp/.cpp`, lexicon offset columns, barrel and tier tests, regression test | Autocomplete and semantic search (in progress) |
+| Muhammad Taha Zahid | hits, forward_index, forward index test | `barrel_codec.hpp`, codec in the writer and the loader, codec tests, file format docs | `DocStore`, ranking engine and `--search`; dynamic content and benchmarks (in progress) |
 
 Commit history is the source of truth for individual contributions (`git log --author`).
 
@@ -281,7 +368,7 @@ Commit history is the source of truth for individual contributions (`git log --a
 
 - Public GitHub repository, as required by the course
 - Feature branches merged through pull requests
-- Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`
+- Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`, `chore:`
 - Regular commits from every member
 
 ## Windows build notes
