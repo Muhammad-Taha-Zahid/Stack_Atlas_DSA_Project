@@ -24,7 +24,7 @@ function SearchBox({ onSubmit }) {
       const found = await suggest(v.trim());
       setItems(found);
       setOpen(found.length > 0);
-    }, 150);
+    }, 20);  // suggestions must show within 100 ms of a keystroke
   }
 
   function choose(word) {
