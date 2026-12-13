@@ -50,7 +50,27 @@ def test_unknown_word_ignored_in_search():
 def test_http_endpoints():
     c = client()
     assert c.get("/health").json()["status"] == "ok"
-    assert c.get("/search", params={"q": "quicksort", "limit": 2}).json()["total"] == 3
+    assert c.get("/search", params={"q": "quicksort", "limit": 2, "semantic": False}).json()["total"] == 3
     assert c.get("/search", params={"q": "!!!"}).status_code == 400
     assert c.get("/lookup/zzzzqqqq").status_code == 404
     assert c.get("/doc/33").status_code == 200
+
+def test_suggest_completes_last_word():
+    got = E.suggest("binary sea")
+    assert "binary search" in got and len(got) <= 5
+
+
+def test_suggest_endpoint():
+    c = client()
+    assert c.get("/suggest", params={"q": "quick"}).json()["suggestions"]
+    assert c.get("/suggest", params={"q": ""}).json()["suggestions"] == []
+
+
+def test_similar_word_finds_documents(tmp_path):
+    glove = tmp_path / "vectors.txt"          # tiny made-up vectors, not real GloVe
+    glove.write_text("fastsort 1 0\nquicksort 0.9 0.1\nbread 0 1\n")
+    engine = Engine()
+    engine.glove = glove
+    assert engine.search("fastsort")["total"] == 0
+    r = engine.search("fastsort", semantic=True)
+    assert r["total"] == 3 and r["expansions"] == {"fastsort": ["quicksort"]}

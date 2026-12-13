@@ -4,6 +4,7 @@ main.py - FastAPI app for StackAtlas (the HTTP face of the C++ search engine).
 Run   : cd python && uvicorn api.main:app --reload      (docs at http://127.0.0.1:8000/docs)
 Env   : STACKATLAS_BIN, STACKATLAS_INDEX, STACKATLAS_DOCS override the default paths.
 """
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException, Query
@@ -11,7 +12,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .engine import Engine, EngineError, tokenize
 
-app = FastAPI(title="StackAtlas API", version="0.1",
+@asynccontextmanager
+async def lifespan(_app):
+    try:
+        get_engine().suggest("a")      # load lexicon, trie and vectors before the first keystroke
+    except EngineError:
+        pass                           # /health reports what is missing
+    yield
+
+
+app = FastAPI(title="StackAtlas API", version="0.1", lifespan=lifespan,
               description="Search over Stack Exchange threads using our own C++ barrel index.")
 # the React UI (later deliverable) runs on another port during development
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
@@ -31,11 +41,20 @@ def health():
 
 @app.get("/search")
 def search(q: str = Query(..., min_length=1, description="query words"),
-           limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0)):
+           limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0),
+           semantic: bool = Query(True, description="also match words with a similar meaning")):
     if not tokenize(q):
         raise HTTPException(400, "query has no searchable words")
     try:
-        return get_engine().search(q, limit, offset)
+        return get_engine().search(q, limit, offset, semantic)
+    except EngineError as err:
+        raise HTTPException(500, str(err))
+
+
+@app.get("/suggest")
+def suggest(q: str = Query("", max_length=200, description="what the user has typed so far")):
+    try:
+        return {"suggestions": get_engine().suggest(q)}
     except EngineError as err:
         raise HTTPException(500, str(err))
 
