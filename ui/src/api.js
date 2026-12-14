@@ -27,7 +27,7 @@ export async function addDocuments(docs) {
   const res = await fetch(BASE + "/add", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ documents: docs }),
+    body: JSON.stringify(docs),
   });
   if (!res.ok) throw new Error("Server could not add the content (" + res.status + ")");
   return res.json();
