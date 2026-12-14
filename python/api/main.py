@@ -25,7 +25,7 @@ async def lifespan(_app):
 app = FastAPI(title="StackAtlas API", version="0.1", lifespan=lifespan,
               description="Search over Stack Exchange threads using our own C++ barrel index.")
 # the React UI (later deliverable) runs on another port during development
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=['https://ui-gamma-flax.vercel.app', 'http://localhost:5173'], allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
 
 
 class NewDoc(BaseModel):

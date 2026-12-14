@@ -11,7 +11,7 @@ StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exc
 | Web UI (Vercel) | https://ui-gamma-flax.vercel.app |
 | API (Render) | https://stackatlas-api.onrender.com (try `/health`, `/docs`, `/search?q=bread+flour+yeast`) |
 
-The deployed demo runs on the small sample data (66 documents). The API runs on a free Render instance that sleeps when idle, so the first request after a pause can take up to a minute.
+The deployed demo runs on the small sample data (66 documents). Semantic search is off online because the GloVe file is not in the Docker image; run the project locally to see it. The API runs on a free Render instance that sleeps when idle, so the first request after a pause can take up to a minute.
 
 ## Team
 
@@ -106,19 +106,25 @@ The score adds up, for every query word in a document:
 - a proximity bonus when query words are close to each other (adjacent words get the biggest bonus)
 - a small bonus for hits near the start of a field
 
-The weights are in `ScoreWeights` in `cpp/src/search.hpp`. The `/search` endpoint of the API ranks by the field of the matching hits (title, then tag, then question, then answer and code).
+The weights are in `ScoreWeights` in `cpp/src/search.hpp`. The `/search` endpoint of the API returns documents that match all query words. Documents with more exact word matches come first. The score is the field weight of the hits (title 5, tag 4, question 2, answer 1, code 1), with a lower weight for similar words, multiplied by a boost for score, views, accepted answer and newer creation date.
+
+### Autocomplete, semantic search and new documents
+
+- Autocomplete: a trie built from the lexicon (`trie.cpp`), served by `GET /suggest`.
+- Semantic search: GloVe word vectors find words with a similar meaning (`semantic.cpp`). It needs the GloVe file (see How to Run).
+- New documents: `POST /add` puts them into a delta barrel (`delta_barrel.cpp`), which is merged without rebuilding the whole index.
 
 ## Web UI
 
 The React UI is in `ui/` (Vite). It has:
 
 - a search box with an autocomplete dropdown (keyboard support, ARIA combobox)
-- results with title, site, tags and the fields that matched, paginated 10 per page
-- the number of barrel files opened and bytes read for each query
+- results with title, score, answers, views, date and tags, paginated 10 per page
+- the list of similar words that were also searched, when semantic search is on
 - an "Add content" page with a form and file upload (JSON or plain text)
 - a responsive layout and visible keyboard focus, skip link and labelled inputs
 
-The autocomplete calls `GET /suggest?q=` and the add page calls `POST /add`. Until those endpoints are available the UI uses a small fallback list for suggestions and shows the server error on the add page.
+The autocomplete calls `GET /suggest?q=` and the add page calls `POST /add`.
 
 ## Barrel Results (Deliverable 3)
 
@@ -178,6 +184,7 @@ stackatlas/
 ├── python/
 │   ├── prepare_data.py            # Posts.xml -> docs.tsv, prints median word count
 │   ├── requirements.txt
+│   ├── benchmark_100k.py          # builds and checks the large index
 │   ├── api/
 │   │   ├── engine.py              # runs build_index and parses its output
 │   │   └── main.py                # FastAPI endpoints
@@ -210,8 +217,11 @@ stackatlas/
 │   │   ├── barrel_loader.hpp/.cpp # selective loading for a query, with stats
 │   │   ├── doc_store.hpp/.cpp     # direct-seek document metadata
 │   │   ├── search.hpp/.cpp        # ranking and retrieval engine
+│   │   ├── trie.hpp/.cpp          # autocomplete
+│   │   ├── semantic.hpp/.cpp      # similar words with GloVe
+│   │   ├── delta_barrel.hpp/.cpp  # adding new documents
 │   │   └── main.cpp               # build_index: build, --lookup, --query, --search
-│   └── tests/                     # GoogleTest (59 tests in 15 suites)
+│   └── tests/                     # GoogleTest
 └── output/                        # generated index files (git-ignored)
 ```
 
@@ -260,6 +270,18 @@ If you pull new `.cpp` files, run the `cmake -S ... -B ...` line again. CMake on
 ```
 
 This runs all three passes and writes 64 forward barrels, the inverted barrels (`full_KK` and `short_KK`, each with its offset table), `barrels.txt` and `lexicon.txt`.
+
+### GloVe vectors (for semantic search)
+
+Download GloVe 6B and keep the 100d file at `data/glove/glove.6B.100d.txt`. The folder is git-ignored. From the repository root (Windows cmd):
+
+```
+mkdir data\glove
+curl -L -o data\glove\glove.6B.zip https://nlp.stanford.edu/data/glove.6B.zip
+tar -xf data\glove\glove.6B.zip -C data\glove glove.6B.100d.txt
+```
+
+The API picks the file up from that path, or from `STACKATLAS_GLOVE`. Without it, search still works with exact words only.
 
 ### 4. Look up a word (demo)
 
@@ -311,7 +333,9 @@ Open http://127.0.0.1:8000/docs to try the endpoints: `/search?q=binary+search+t
 
 | Endpoint | What it returns |
 | --- | --- |
-| `GET /search?q=&limit=&offset=` | Documents that contain all query words, ranked by the field of the hits, with `total`, the page of results and the barrel and byte statistics of the loader |
+| `GET /search?q=&limit=&offset=` | Documents that match all query words (similar words count too when `semantic=true`), ranked, with `total`, the page of results and the barrel and byte statistics of the loader |
+| `GET /suggest?q=` | Autocomplete suggestions for what has been typed |
+| `POST /add` | Adds a JSON list of documents (`title`, `site`, `tags`, `body`), up to 500 at a time |
 | `GET /lookup/{word}` | The posting list of one word |
 | `GET /doc/{id}` | Title, site and tags of one document |
 | `GET /health` | Whether the binary and the index were found, and the number of documents |
@@ -358,9 +382,9 @@ Numbers are written field by field in the machine's native byte order (little en
 
 | Member | Deliverable 2 | Deliverable 3 | Deliverable 4 |
 | --- | --- | --- | --- |
-| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | `build_inverted`, `lookup_word`, `barrel_loader`, `--query`, FastAPI wrapper and its tests | React UI, Dockerfile, deployment on Render and Vercel, final README |
-| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | `barrels.hpp/.cpp`, `tiers.hpp/.cpp`, lexicon offset columns, barrel and tier tests, regression test | Autocomplete and semantic search (in progress) |
-| Muhammad Taha Zahid | hits, forward_index, forward index test | `barrel_codec.hpp`, codec in the writer and the loader, codec tests, file format docs | `DocStore`, ranking engine and `--search`; dynamic content and benchmarks (in progress) |
+| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | `build_inverted`, `lookup_word`, `barrel_loader`, `--query`, FastAPI wrapper and its tests | React UI, `POST /add`, Dockerfile, deployment on Render and Vercel, final README |
+| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | `barrels.hpp/.cpp`, `tiers.hpp/.cpp`, lexicon offset columns, barrel and tier tests, regression test | Autocomplete and semantic search |
+| Muhammad Taha Zahid | hits, forward_index, forward index test | `barrel_codec.hpp`, codec in the writer and the loader, codec tests, file format docs | `DocStore`, ranking engine and `--search`; dynamic content and benchmarks |
 
 Commit history is the source of truth for individual contributions (`git log --author`).
 
@@ -392,4 +416,4 @@ All code is written and understood by the team. AI assistants were used only as 
 - References:
   - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
   - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
-  - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used in a later deliverable).
+  - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used for semantic search).
