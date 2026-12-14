@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { search, suggest, addDocuments } from "./api.js";
 
 const PAGE = 10;
+const EXAMPLES = ["quicksort", "binary search tree", "bread flour yeast"];
 
-function SearchBox({ onSubmit }) {
-  const [text, setText] = useState("");
+function SearchBox({ initial, onSubmit }) {
+  const [text, setText] = useState(initial);
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -28,6 +29,7 @@ function SearchBox({ onSubmit }) {
   }
 
   function choose(word) {
+    clearTimeout(timer.current);
     setText(word);
     setOpen(false);
     onSubmit(word);
@@ -54,6 +56,7 @@ function SearchBox({ onSubmit }) {
       className="searchbox"
       onSubmit={(e) => {
         e.preventDefault();
+        clearTimeout(timer.current);
         setOpen(false);
         if (text.trim()) onSubmit(text.trim());
       }}
@@ -65,7 +68,7 @@ function SearchBox({ onSubmit }) {
         value={text}
         onChange={onChange}
         onKeyDown={onKeyDown}
-        placeholder="Search, for example: binary search tree"
+        placeholder="Search questions and answers"
         autoComplete="off"
         role="combobox"
         aria-expanded={open}
@@ -107,41 +110,48 @@ function Results({ query }) {
     let stale = false;
     setLoading(true);
     setError("");
+    const began = performance.now();
     search(query, PAGE, page * PAGE)
-      .then((d) => !stale && setData(d))
+      .then((d) => !stale && setData({ ...d, ms: Math.round(performance.now() - began) }))
       .catch((e) => !stale && (setError(e.message), setData(null)))
       .finally(() => !stale && setLoading(false));
     return () => (stale = true);
   }, [query, page]);
 
-  if (!query) return <p className="hint">Type a query to search the threads.</p>;
   if (error) return <p role="alert" className="error">{error}</p>;
-  if (!data) return <p aria-live="polite">{loading ? "Searching..." : ""}</p>;
+  if (!data) return <p className="meta" aria-live="polite">{loading ? "Searching..." : ""}</p>;
 
   const pages = Math.max(1, Math.ceil(data.total / PAGE));
-  const s = data.stats;
+  const similar = [...new Set(Object.values(data.expansions || {}).flat())];
 
   return (
     <section aria-live="polite">
       <p className="meta">
-        {data.total} result{data.total === 1 ? "" : "s"} for "{data.query}"
-        {s && ` · ${s.barrelsOpened} barrel files opened, ${s.bytesRead} bytes read`}
+        {data.total} result{data.total === 1 ? "" : "s"} ({data.ms} ms)
       </p>
-      <ol className="results" start={page * PAGE + 1}>
+      {similar.length > 0 && <p className="meta">Also searched for: {similar.join(", ")}</p>}
+      <ol className="results">
         {data.results.map((r) => (
           <li key={r.docID}>
-            <h2>{r.title}</h2>
             <p className="site">{r.site}</p>
+            <h2>{r.title}</h2>
+            <p className="snippet">{r.snippet}</p>
+            <p className="facts">
+              {r.hasAccepted && <span className="accepted">✓ Accepted answer</span>}
+              <span>Score {r.score}</span>
+              <span>{r.answerCount} answers</span>
+              <span>{r.viewCount?.toLocaleString()} views</span>
+              <span>{r.creationDate?.slice(0, 10)}</span>
+            </p>
             <p>
               {(r.tags || []).map((t) => (
                 <span className="tag" key={t}>{t}</span>
               ))}
             </p>
-            {r.matchedFields && <p className="meta">Matched in: {r.matchedFields.join(", ")}</p>}
           </li>
         ))}
       </ol>
-      {data.total === 0 && <p className="hint">No documents contain all the words.</p>}
+      {data.total === 0 && <p>No results. Try fewer words or a different spelling.</p>}
       {pages > 1 && (
         <nav className="pager" aria-label="Pagination">
           <button disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
@@ -213,30 +223,44 @@ function AddContent() {
 export default function App() {
   const [page, setPage] = useState("search");
   const [query, setQuery] = useState("");
+  const home = page === "search" && !query;
+
+  function goHome() {
+    setPage("search");
+    setQuery("");
+  }
 
   return (
-    <>
+    <div className={home ? "app home" : "app"}>
       <a href="#main" className="skip">Skip to content</a>
       <header>
-        <div className="bar">
-          <strong className="logo">StackAtlas</strong>
-          <nav aria-label="Main">
-            <button className={page === "search" ? "tab on" : "tab"} onClick={() => setPage("search")}>Search</button>
-            <button className={page === "add" ? "tab on" : "tab"} onClick={() => setPage("add")}>Add content</button>
-          </nav>
-        </div>
+        <button className="logo" onClick={goHome}>Stack<span>Atlas</span></button>
+        <nav aria-label="Main">
+          <button className={page === "search" ? "tab on" : "tab"} onClick={() => setPage("search")}>Search</button>
+          <button className={page === "add" ? "tab on" : "tab"} onClick={() => setPage("add")}>Add content</button>
+        </nav>
       </header>
       <main id="main">
         {page === "search" ? (
           <>
-            <SearchBox onSubmit={setQuery} />
-            <Results query={query} />
+            {home && <h1 className="brand">Stack<span>Atlas</span></h1>}
+            <SearchBox key={query} initial={query} onSubmit={setQuery} />
+            {home ? (
+              <p className="examples">
+                Try
+                {EXAMPLES.map((q) => (
+                  <button key={q} onClick={() => setQuery(q)}>{q}</button>
+                ))}
+              </p>
+            ) : (
+              <Results query={query} />
+            )}
           </>
         ) : (
           <AddContent />
         )}
       </main>
-      <footer>CS-250 DSA project · NUST SEECS · Muhammad Asadullah, Uswa Fatima, Muhammad Taha Zahid</footer>
-    </>
+      <footer>CS-250 DSA project, NUST SEECS. Muhammad Asadullah, Uswa Fatima, Muhammad Taha Zahid</footer>
+    </div>
   );
 }

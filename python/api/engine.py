@@ -36,6 +36,10 @@ def tokenize(text):
     return out
 
 
+def _escape(s):
+    return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+
 def _unescape(s):
     """Inverse of escape_field in prepare_data.py."""
     out, i = [], 0
@@ -142,7 +146,7 @@ class Engine:
         return res
 
     def ingest_manual(self, title, tags="", question="", answer="", code="",
-                      score=0, views=0, accepted=False, date="2026-12-14"):
+                      score=0, views=0, accepted=False, date="2026-12-14", merge=True):
         payload = "|".join([
             title.replace("|", " "),
             tags.replace("|", " "),
@@ -155,8 +159,42 @@ class Engine:
             date,
         ])
         res = self._ask("add_doc", payload).strip()
-        self._ask("merge_delta", "")
+        if merge:
+            self._ask("merge_delta", "")
         return res
+
+    def add_documents(self, items, date="2026-12-14"):
+        """Add documents (dicts with title, site, tags, body) through the C++ delta barrel.
+        Keeps the metadata in self.docs and docs.tsv, so titles are not blank, even after a restart."""
+        ids, rows = [], []
+        for it in items:
+            title = str(it.get("title") or "").strip()
+            tags = it.get("tags") or []
+            tags = " ".join(tags) if isinstance(tags, list) else str(tags)
+            question = str(it.get("body") or it.get("question") or "")
+            answer, code = str(it.get("answer") or ""), str(it.get("code") or "")
+            site = str(it.get("site") or "uploaded").strip() or "uploaded"
+            res = self.ingest_manual(title or "Untitled", tags, question, answer, code,
+                                     date=date, merge=False)
+            m = re.search(r"docID (\d+)", res)
+            if not m:
+                raise EngineError(res or "document was not added")
+            doc_id = int(m.group(1))
+            ids.append(doc_id)
+            self.docs[doc_id] = {"docID": doc_id, "site": site, "score": 0, "viewCount": 0,
+                                 "answerCount": 0, "hasAccepted": False, "creationDate": date,
+                                 "title": title or "Untitled", "tags": tags.split(),
+                                 "snippet": question[:200]}
+            rows.append("\t".join([str(doc_id), site, "0", "0", "0", "0", date, _escape(title or "Untitled"),
+                                   _escape(tags), _escape(question), _escape(answer), _escape(code)]))
+        if self.docs_path.exists():
+            with open(self.docs_path, "rb+") as f:      # make sure we start on a new line
+                f.seek(0, 2)
+                needs_nl = f.tell() > 0 and (f.seek(-1, 2) or f.read(1)) != b"\n"
+            with open(self.docs_path, "a", encoding="utf-8", newline="\n") as f:
+                f.write(("\n" if needs_nl else "") + "\n".join(rows) + "\n")
+        self._ask("merge_delta", "")
+        return ids
 
     def suggest(self, text, limit=5):
         typed = text.lower().lstrip()
