@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from .engine import Engine, EngineError, tokenize
@@ -24,7 +25,14 @@ async def lifespan(_app):
 app = FastAPI(title="StackAtlas API", version="0.1", lifespan=lifespan,
               description="Search over Stack Exchange threads using our own C++ barrel index.")
 # the React UI (later deliverable) runs on another port during development
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
+
+
+class NewDoc(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+    site: str = ""
+    tags: list[str] = []
+    body: str = Field("", max_length=200_000)
 
 
 @lru_cache(maxsize=1)
@@ -57,6 +65,17 @@ def suggest(q: str = Query("", max_length=200, description="what the user has ty
         return {"suggestions": get_engine().suggest(q)}
     except EngineError as err:
         raise HTTPException(500, str(err))
+
+
+@app.post("/add")
+def add(docs: list[NewDoc]):
+    if not docs or len(docs) > 500:
+        raise HTTPException(400, "send between 1 and 500 documents")
+    try:
+        ids = get_engine().add_documents([d.model_dump() for d in docs])
+    except EngineError as err:
+        raise HTTPException(500, str(err))
+    return {"added": len(ids), "docIDs": ids}
 
 
 @app.get("/lookup/{word}")
