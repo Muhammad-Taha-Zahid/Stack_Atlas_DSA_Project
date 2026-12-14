@@ -3,12 +3,13 @@
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
+#include <vector>
 
 #include "doc_reader.hpp"
-#include "field.hpp"
 
 namespace {
 constexpr std::size_t kMaxSnippetLen = 160;
+constexpr std::size_t kNumColumns = 12;
 
 template <typename T>
 void writeVal(std::ofstream& out, T value) {
@@ -40,7 +41,36 @@ bool readString(std::ifstream& in, std::string& str) {
     return true;
 }
 
-// Collapses whitespace/newlines and truncates to a readable single-line preview.
+std::vector<std::string> splitTabs(const std::string& line) {
+    std::vector<std::string> cols;
+    cols.reserve(kNumColumns);
+    std::size_t start = 0;
+    while (true) {
+        std::size_t tab = line.find('\t', start);
+        cols.push_back(line.substr(start, tab - start));
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+    return cols;
+}
+
+std::int32_t parseIntSafe(const std::string& s, std::int32_t fallback = 0) {
+    if (s.empty()) return fallback;
+    try {
+        return static_cast<std::int32_t>(std::stol(s));
+    } catch (...) {
+        return fallback;
+    }
+}
+
+std::uint16_t parseYear(const std::string& isoDate) {
+    if (isoDate.size() < 4) return 0;
+    for (int i = 0; i < 4; ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(isoDate[i]))) return 0;
+    }
+    return static_cast<std::uint16_t>(std::stoi(isoDate.substr(0, 4)));
+}
+
 std::string makeSnippet(const std::string& question, const std::string& answer) {
     const std::string& source = question.empty() ? answer : question;
     std::string out;
@@ -69,7 +99,32 @@ std::string makeSnippet(const std::string& question, const std::string& answer) 
 }
 }  // namespace
 
+std::uint32_t writeDocMetaRecord(std::ofstream& binOut, const DocMeta& meta) {
+    std::uint64_t startOffset = static_cast<std::uint64_t>(binOut.tellp());
+    std::uint8_t acceptedByte = meta.hasAccepted ? 1 : 0;
+
+    writeVal(binOut, meta.docID);
+    writeString(binOut, meta.site);
+    writeVal(binOut, meta.score);
+    writeVal(binOut, meta.viewCount);
+    writeVal(binOut, meta.answerCount);
+    writeVal(binOut, acceptedByte);
+    writeString(binOut, meta.creationDate);
+    writeVal(binOut, meta.creationYear);
+    writeString(binOut, meta.title);
+    writeString(binOut, meta.tags);
+    writeString(binOut, meta.snippet);
+
+    std::uint64_t endOffset = static_cast<std::uint64_t>(binOut.tellp());
+    return static_cast<std::uint32_t>(endOffset - startOffset);
+}
+
 std::uint32_t buildDocStore(const std::string& docsPath, const std::string& outDir) {
+    std::ifstream in(docsPath, std::ios::binary);
+    if (!in) {
+        throw std::runtime_error("cannot open " + docsPath);
+    }
+
     std::string binPath = outDir + "/docs_meta.bin";
     std::string idxPath = outDir + "/docs_meta.idx";
 
@@ -85,26 +140,35 @@ std::uint32_t buildDocStore(const std::string& docsPath, const std::string& outD
     };
     std::vector<IdxRow> rows;
 
-    DocReader reader(docsPath);
-    Document doc;
-    while (reader.next(doc)) {
-        std::string title = doc.fields[static_cast<int>(Field::Title)];
-        std::string tags = doc.fields[static_cast<int>(Field::Tag)];
-        std::string snippet = makeSnippet(doc.fields[static_cast<int>(Field::Question)],
-                                          doc.fields[static_cast<int>(Field::Answer)]);
+    std::string header;
+    std::getline(in, header);  // skip TSV header
+
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::vector<std::string> cols = splitTabs(line);
+        if (cols.size() != kNumColumns) continue;
+
+        DocMeta meta;
+        meta.docID = static_cast<std::uint32_t>(std::stoul(cols[0]));
+        meta.site = cols[1];
+        meta.score = parseIntSafe(cols[2], 0);
+        meta.viewCount = parseIntSafe(cols[3], 0);
+        meta.answerCount = parseIntSafe(cols[4], 0);
+        meta.hasAccepted = (cols[5] == "1" || cols[5] == "true");
+        meta.creationDate = cols[6];
+        meta.creationYear = parseYear(meta.creationDate);
+        meta.title = unescapeField(cols[7]);
+        meta.tags = unescapeField(cols[8]);
+        meta.snippet = makeSnippet(unescapeField(cols[9]), unescapeField(cols[10]));
 
         std::uint64_t offset = static_cast<std::uint64_t>(binOut.tellp());
-        writeVal(binOut, doc.docID);
-        writeString(binOut, title);
-        writeString(binOut, tags);
-        writeString(binOut, snippet);
-        std::uint64_t endOffset = static_cast<std::uint64_t>(binOut.tellp());
-
+        std::uint32_t len = writeDocMetaRecord(binOut, meta);
         if (!binOut) {
             throw std::runtime_error("error writing metadata record to " + binPath);
         }
 
-        rows.push_back({doc.docID, offset, static_cast<std::uint32_t>(endOffset - offset)});
+        rows.push_back({meta.docID, offset, len});
     }
     binOut.close();
 
@@ -130,7 +194,7 @@ std::uint32_t buildDocStore(const std::string& docsPath, const std::string& outD
 DocStore::DocStore(const std::string& indexDir) {
     std::ifstream idxIn(indexDir + "/docs_meta.idx", std::ios::binary);
     if (!idxIn) {
-        return;  // Optional when running on indexes built without metadata
+        return;
     }
 
     Entry entry;
@@ -140,6 +204,21 @@ DocStore::DocStore(const std::string& indexDir) {
     }
 
     binFile_.open(indexDir + "/docs_meta.bin", std::ios::binary);
+
+    // Sample up to 64 records to establish reference maxYear_ for recency scoring
+    if (isOpen()) {
+        std::size_t step = std::max<std::size_t>(1, entries_.size() / 64);
+        std::uint16_t foundMax = 0;
+        for (std::size_t i = 0; i < entries_.size(); i += step) {
+            auto m = get(entries_[i].docID);
+            if (m && m->creationYear > foundMax) {
+                foundMax = m->creationYear;
+            }
+        }
+        if (foundMax > 0) {
+            maxYear_ = foundMax;
+        }
+    }
 }
 
 std::optional<DocMeta> DocStore::get(std::uint32_t docID) const {
@@ -159,10 +238,16 @@ std::optional<DocMeta> DocStore::get(std::uint32_t docID) const {
     binFile_.seekg(static_cast<std::streamoff>(it->offset));
 
     DocMeta meta;
-    if (!readVal(binFile_, meta.docID) || !readString(binFile_, meta.title) ||
-        !readString(binFile_, meta.tags) || !readString(binFile_, meta.snippet)) {
+    std::uint8_t acceptedByte = 0;
+    if (!readVal(binFile_, meta.docID) || !readString(binFile_, meta.site) ||
+        !readVal(binFile_, meta.score) || !readVal(binFile_, meta.viewCount) ||
+        !readVal(binFile_, meta.answerCount) || !readVal(binFile_, acceptedByte) ||
+        !readString(binFile_, meta.creationDate) || !readVal(binFile_, meta.creationYear) ||
+        !readString(binFile_, meta.title) || !readString(binFile_, meta.tags) ||
+        !readString(binFile_, meta.snippet)) {
         return std::nullopt;
     }
+    meta.hasAccepted = (acceptedByte != 0);
 
     return meta;
 }

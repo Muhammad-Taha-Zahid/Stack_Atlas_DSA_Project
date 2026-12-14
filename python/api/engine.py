@@ -1,17 +1,7 @@
 """
 engine.py - Python wrapper around the C++ build_index program.
-
-Input : the build_index binary, an index directory (lexicon.txt, barrels, ...) and docs.tsv
-Output: search results as plain Python dicts (docID, title, site, score, ...)
-How   : the C++ binary does all the index work. This module only
-        (1) tokenizes the query with the same rule as the C++ tokenizer,
-        (2) asks one long-running `build_index --serve` process for each posting list,
-        (3) asks it for the barrel / byte statistics, similar words and suggestions,
-        (4) intersects the posting lists (AND), scores documents by hit field and
-            looks the titles and metadata up in docs.tsv.
-Complexity: O(W) requests to that process for W query words and their similar words, plus a merge of the W docID sets,
-        O(total postings). docs.tsv is read once at start up (memory O(number of docs)).
 """
+import math
 import os
 import re
 import subprocess
@@ -19,12 +9,10 @@ import threading
 from collections import Counter
 from pathlib import Path
 
-TOKEN_RE = re.compile(r"[a-z0-9]+")           # same rule as cpp/src/tokenizer.cpp
-ROOT = Path(__file__).resolve().parents[2]    # repository root
+TOKEN_RE = re.compile(r"[a-z0-9]+")
+ROOT = Path(__file__).resolve().parents[2]
 
-# A title or tag hit says more about a document than a hit deep inside an answer.
 FIELD_WEIGHT = {"title": 5, "tag": 4, "question": 2, "answer": 1, "code": 1}
-# a similar word counts for less than the word the user actually typed
 SYNONYM_WEIGHT = 0.5
 
 _DOC_LINE = re.compile(r"^\s+doc (\d+):(.*)$")
@@ -61,6 +49,24 @@ def _unescape(s):
     return "".join(out)
 
 
+def _metadata_multiplier(info, max_year=2026):
+    """Applies score, views, accepted answer, and creation date multipliers."""
+    mult = 1.0
+    score = info.get("score", 0)
+    views = info.get("viewCount", 0)
+    if score > 0:
+        mult += 0.15 * math.log(1.0 + score)
+    if views > 0:
+        mult += 0.08 * math.log10(1.0 + views)
+    if info.get("hasAccepted"):
+        mult += 0.25
+    cdate = info.get("creationDate", "")
+    if len(cdate) >= 4 and cdate[:4].isdigit():
+        age = max(0, max_year - int(cdate[:4]))
+        mult += 0.20 / (1.0 + age)
+    return mult
+
+
 class Engine:
     def __init__(self, binary=None, index_dir=None, docs_path=None):
         self.binary = Path(binary or os.environ.get("STACKATLAS_BIN", ROOT / "cpp/build/build_index"))
@@ -68,18 +74,17 @@ class Engine:
         self.docs_path = Path(docs_path or os.environ.get("STACKATLAS_DOCS", ROOT / "output/docs.tsv"))
         self.docs = self._load_docs()
         self.glove = Path(os.environ.get("STACKATLAS_GLOVE", ROOT / "data/glove/glove.6B.100d.txt"))
-        self.history = Counter()           # past queries, used by autocomplete
+        self.history = Counter()
         self._server = None
         self._server_stamp = None
-        self._lock = threading.Lock()      # one request at a time on the pipe
+        self._lock = threading.Lock()
 
-    # ------------------------------------------------------------------ docs.tsv
     def _load_docs(self):
         docs = {}
         if not self.docs_path.exists():
             return docs
         with open(self.docs_path, encoding="utf-8") as f:
-            next(f, None)                                    # header line
+            next(f, None)
             for line in f:
                 c = line.rstrip("\n").split("\t")
                 if len(c) < 12:
@@ -93,10 +98,7 @@ class Engine:
                 }
         return docs
 
-    # --------------------------------------------------------------- C++ calls
     def _ask(self, command, text):
-        """Send one command to `build_index --serve`, which keeps the lexicon, trie and
-        vectors in memory. It is (re)started if it died or lexicon.txt changed."""
         if not self.binary.exists():
             raise EngineError(f"build_index not found at {self.binary}; build the C++ part first")
         lexicon = self.index_dir / "lexicon.txt"
@@ -129,8 +131,34 @@ class Engine:
             raise EngineError(out.strip())
         return out
 
+    def ingest_json(self, json_path):
+        res = self._ask("add_json", str(json_path)).strip()
+        self._ask("merge_delta", "")
+        return res
+
+    def ingest_txt(self, txt_path):
+        res = self._ask("add_txt", str(txt_path)).strip()
+        self._ask("merge_delta", "")
+        return res
+
+    def ingest_manual(self, title, tags="", question="", answer="", code="",
+                      score=0, views=0, accepted=False, date="2026-12-14"):
+        payload = "|".join([
+            title.replace("|", " "),
+            tags.replace("|", " "),
+            question.replace("|", " "),
+            answer.replace("|", " "),
+            code.replace("|", " "),
+            str(int(score)),
+            str(int(views)),
+            "1" if accepted else "0",
+            date,
+        ])
+        res = self._ask("add_doc", payload).strip()
+        self._ask("merge_delta", "")
+        return res
+
     def suggest(self, text, limit=5):
-        """Past queries that start with the text first, then trie completions."""
         typed = text.lower().lstrip()
         if not typed:
             return []
@@ -139,7 +167,6 @@ class Engine:
         return list(dict.fromkeys(past[:2] + words))[:limit]
 
     def similar(self, text):
-        """{query word: [(similar word, cosine similarity), ...]}"""
         out = {}
         for line in self._ask("similar", text).splitlines():
             word, other, sim = line.split("\t")
@@ -147,8 +174,6 @@ class Engine:
         return out
 
     def lookup(self, word):
-        """Posting list of one word: None if it is not in the lexicon, else a list of
-        {"docID", "hits": [{"field", "position"}]}."""
         out = self._ask("lookup", word)
         lines = out.splitlines()
         if not lines or not _HEADER.match(lines[0]):
@@ -162,7 +187,6 @@ class Engine:
         return postings
 
     def query_stats(self, words):
-        """What the selective loader read from disk for these words."""
         out = self._ask("query", " ".join(words))
         stats = {"tier": None, "commonDocs": None, "barrelsOpened": 0, "bytesRead": 0}
         m = re.search(r"tier used: (\w+), (\d+) documents contain all the words", out)
@@ -175,16 +199,13 @@ class Engine:
                          shortBytes=int(m.group(5)), fullBytes=int(m.group(6)))
         return stats
 
-    # ------------------------------------------------------------------ search
     def search(self, query, limit=10, offset=0, semantic=False):
-        """A document must match every query word. With semantic=True a similar word
-        also counts as a match. Documents with more of the typed words rank first."""
         words = tokenize(query)
         expansions = self.similar(" ".join(words)) if semantic and words else {}
 
         slots, unknown, exact_words = [], [], []
         for w in words:
-            matches = {}                    # docID -> (score, fields, has the typed word)
+            matches = {}
             for term, weight in [(w, 1.0)] + [(t, SYNONYM_WEIGHT * sim)
                                               for t, sim in expansions.get(w, [])]:
                 postings = self.lookup(term)
@@ -195,19 +216,20 @@ class Engine:
                 for p in postings:
                     score = weight * sum(FIELD_WEIGHT.get(h["field"], 1) for h in p["hits"])
                     old_score, fields, exact = matches.get(p["docID"], (0, set(), False))
-                    matches[p["docID"]] = (max(score, old_score),     # best variant only
+                    matches[p["docID"]] = (max(score, old_score),
                                            fields | {h["field"] for h in p["hits"]},
                                            exact or term == w)
             if matches:
                 slots.append(matches)
             else:
-                unknown.append(w)           # ignored, like BarrelLoader does
+                unknown.append(w)
 
         results = []
         if slots:
             for doc_id in set.intersection(*(set(m) for m in slots)):
                 info = dict(self.docs.get(doc_id, {"docID": doc_id}))
-                info["rank"] = round(sum(m[doc_id][0] for m in slots), 3)
+                base_score = sum(m[doc_id][0] for m in slots)
+                info["rank"] = round(base_score * _metadata_multiplier(info), 3)
                 info["exactWords"] = sum(m[doc_id][2] for m in slots)
                 info["matchedFields"] = sorted(set().union(*(m[doc_id][1] for m in slots)))
                 results.append(info)
