@@ -167,40 +167,57 @@ function AddContent() {
   const [form, setForm] = useState({ title: "", site: "", tags: "", body: "" });
   const [msg, setMsg] = useState("");
   const [bad, setBad] = useState(false);
+  const [file, setFile] = useState(null);
+  const [from, setFrom] = useState("form");
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   async function send(docs) {
+    setBad(false);
+    setMsg("Adding...");
     try {
       await addDocuments(docs);
       setBad(false);
-      setMsg(docs.length + " document(s) sent. They will appear in search after the merge.");
+      setMsg("✓ Content added successfully (" + docs.length + " document" + (docs.length === 1 ? "" : "s") + "). You can search for it now.");
+      return true;
     } catch (e) {
       setBad(true);
       setMsg(e.message);
     }
   }
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
-    send([{ ...form, tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean) }]);
+    setFrom("form");
+    const added = await send([{ ...form, tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean) }]);
+    if (added) setForm({ title: "", site: "", tags: "", body: "" });
   }
 
   async function upload(e) {
-    const file = e.target.files[0];
+    e.preventDefault();
+    const formElement = e.target;
+    setFrom("file");
     if (!file) return;
     const text = await file.text();
     if (file.name.endsWith(".json")) {
       try {
         const parsed = JSON.parse(text);
-        send(Array.isArray(parsed) ? parsed : [parsed]);
+        if (await send(Array.isArray(parsed) ? parsed : [parsed])) reset(formElement);
       } catch {
         setBad(true);
         setMsg("This file is not valid JSON.");
       }
     } else {
-      send([{ title: file.name, site: "uploaded", tags: [], body: text }]);
+      if (await send([{ title: file.name, site: "uploaded", tags: [], body: text }])) reset(formElement);
     }
+  }
+
+  const status = (where) =>
+    msg && from === where && <p role={bad ? "alert" : "status"} className={bad ? "error" : "ok"}>{msg}</p>;
+
+  function reset(formElement) {
+    formElement.reset();
+    setFile(null);
   }
 
   return (
@@ -213,9 +230,13 @@ function AddContent() {
         <label>Text<textarea required rows="6" value={form.body} onChange={set("body")} /></label>
         <button type="submit">Add document</button>
       </form>
+      {status("form")}
       <h2>Or upload a file</h2>
-      <label className="file">JSON or plain text file<input type="file" accept=".json,.txt" onChange={upload} /></label>
-      {msg && <p role={bad ? "alert" : "status"} className={bad ? "error" : "ok"}>{msg}</p>}
+      <form onSubmit={upload} className="form">
+        <label className="file">JSON or plain text file<input type="file" accept=".json,.txt" onChange={(e) => { setFile(e.target.files[0] || null); setMsg(""); }} /></label>
+        <button type="submit" disabled={!file}>Upload file</button>
+      </form>
+      {status("file")}
     </section>
   );
 }
