@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import threading
+from datetime import date as _date
 from collections import Counter
 from pathlib import Path
 
@@ -146,7 +147,7 @@ class Engine:
         return res
 
     def ingest_manual(self, title, tags="", question="", answer="", code="",
-                      score=0, views=0, accepted=False, date="2026-12-14", merge=True):
+                      score=0, views=0, accepted=False, date=_date.today().isoformat(), merge=True):
         payload = "|".join([
             title.replace("|", " "),
             tags.replace("|", " "),
@@ -163,7 +164,7 @@ class Engine:
             self._ask("merge_delta", "")
         return res
 
-    def add_documents(self, items, date="2026-12-14"):
+    def add_documents(self, items, date=_date.today().isoformat()):
         """Add documents (dicts with title, site, tags, body) through the C++ delta barrel.
         Keeps the metadata in self.docs and docs.tsv, so titles are not blank, even after a restart."""
         ids, rows = [], []
