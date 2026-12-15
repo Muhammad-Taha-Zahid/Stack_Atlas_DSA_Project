@@ -2,7 +2,7 @@
 
 A multi-community search engine built on the Brin and Page design. CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
 
-StackAtlas searches about 100,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and an inverted index split into barrels, so a query only loads the parts of the index that hold its words. All index data is stored in our own files. No database is used.
+StackAtlas searches about 105,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and an inverted index split into barrels, so a query only loads the parts of the index that hold its words. All index data is stored in our own files. No database is used.
 
 ## Live Demo
 
@@ -165,6 +165,23 @@ The three words of `binary search tree` have nearby wordIDs, so they share one b
 ### Correctness
 
 `cpp/tests/test_barrels_regression.cpp` builds the sample index both ways: the Deliverable 2 way (one inverted file with every word) and the barrel way. It checks that every word gets the same documents and hits from its barrel, that every short list is the full list with only title and tag hits, and that a one-word query opens at most one barrel file per tier.
+
+## Results on 105,000 Documents
+
+Measured on the full corpus: 105,000 documents (10 sites x 10,500 threads), built with `python/benchmark_100k.py`.
+
+| Measurement | Result |
+| --- | --- |
+| 1-word query (C++ search, average) | 2.61 ms |
+| 5-word query (C++ search, average) | 180.10 ms |
+| Add documents and merge the delta barrel | 1.06 s |
+| Peak memory of the benchmark (HWM) | 154.53 MB |
+
+Live memory with the API running (`ps` RSS): the Python worker 178.40 MiB and the C++ index server (`--serve`) 109.51 MiB, 287.91 MiB together. With the reloader and the resource tracker the whole process group uses 332.38 MiB, far below 2 GB.
+
+### Known limitation
+
+The table above times the C++ search. Through the Python API (`Engine.search`, with `semantic=True`) a very common word is slow: the query `the` matches 103,889 documents and took about 4.56 s. The API parses, scores and sorts every matching document before it cuts out the requested page. Queries with specific words, which is the normal case, stay well within the targets. A fix would be to score only the top candidates or to cap very common words.
 
 ## Repository Structure
 
