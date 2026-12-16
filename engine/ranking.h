@@ -1,7 +1,7 @@
 // ranking.h - gives every matching document ONE number: its score.
 // Results are shown from the highest score to the lowest.
 //
-// Owner: Member 2 - Muhammad Saad Murtaza
+// Owner: Member 2 - Muhammad Taha
 //
 //     score = text relevance            (does the document talk about the query?)
 //           + proximity bonus           (are the query words close together?)
