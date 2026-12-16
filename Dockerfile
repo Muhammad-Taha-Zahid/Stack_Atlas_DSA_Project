@@ -1,5 +1,5 @@
 # Dockerfile - builds ONE container with the React app, the API, the C++ engine and a small index.
-# Owner: Member 3 - Muhammad Ali.  Used by Render (render.yaml).
+# Used by Render (render.yaml).
 
 # ---- stage 1: build the React app into plain files ----
 FROM node:22-slim AS frontend
