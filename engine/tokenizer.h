@@ -1,6 +1,6 @@
 // tokenizer.h - turns raw text into a list of words ("tokens").
 //
-// Owner: Member 1 - Muhammad Muthar
+// Owner: Member 1 - Uswa
 //
 // Every piece of text (documents AND search queries) goes through the same
 // function, so a word is always written the same way in the index and in
