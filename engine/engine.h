@@ -1,6 +1,6 @@
 // engine.h - the SearchEngine object that ties every part together.
 //
-// Owner: Member 3 - Muhammad Ali
+// Owner: Member 3 - Muhammad Asad
 //
 // The web API (api/main.py) only talks to this class (through the
 // "stackatlas serve" program).  On start-up it loads:
