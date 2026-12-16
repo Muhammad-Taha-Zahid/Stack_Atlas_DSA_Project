@@ -1,7 +1,7 @@
 """
 engine_process.py - starts the C++ search engine and talks to it.
 
-Owner: Member 3 - Muhammad Ali
+Owner: Member 3 - Muhammad Asadullah
 
 The engine is the program `stackatlas` (written in C++).  We start it ONCE with
 `stackatlas serve`, and it keeps running.  For every request we write one JSON
