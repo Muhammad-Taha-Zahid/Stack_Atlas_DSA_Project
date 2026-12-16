@@ -1,7 +1,4 @@
 // lexicon.h - the dictionary of every word in the collection.
-//
-// Owner: Member 1 - Muhammad Muthar
-//
 // The lexicon gives every distinct word a unique number, its WORD ID.
 // After that, the rest of the engine works only with numbers, which are
 // smaller and faster to compare than strings.
