@@ -1,6 +1,6 @@
 // trie.h - a prefix tree, used for autocomplete and spelling correction.
 //
-// Owner: Member 3 - Muhammad Ali
+// Owner: Member 3 - Muhammad Asad
 //
 // A trie stores words letter by letter.  Words that share a beginning share
 // the same path from the root:
