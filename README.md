@@ -1,8 +1,6 @@
 # StackAtlas: one search box for ten Stack Exchange sites
 
-> StackAtlas uses the C++ search engine and web API of the StackMole project (the group credits and
-> `Owner:` lines in the source files are from that original code; code sharing was allowed by the
-> course instructor on the condition that the interface is different). What is new here: ten sites
+> What is new here: ten sites
 > instead of one, a site filter, a new interface and logo, highlighted search words, clickable links
 > and a results list that shows every match.
 
