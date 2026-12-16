@@ -31,7 +31,7 @@ Features:
 - documents can be added while the engine is running: through the web form, or as a JSON, XML
   (the dataset's own format) or plain-text file
 
-### What is different from StackMole
+### Major features of StackAtlas
 
 - **Ten sites.** `engine/parser.h` reads `data/dump/<site>/Posts.xml` for every site (`SITES` in `config.h`),
   keeps the best-scored questions that have an answer (at most `PER_SITE_LIMIT` = 10,000 per site), and stores
