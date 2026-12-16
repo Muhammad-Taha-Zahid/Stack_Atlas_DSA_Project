@@ -1,8 +1,5 @@
 // parser.h - reads the Stack Exchange dump (Posts.xml) and writes our
 // own simple document file (documents.jsonl).
-//
-// Owner: Member 1 - Muhammad Muthar
-//
 // Posts.xml has one <row .../> per post.  PostTypeId tells us what it is:
 //     1 = question      2 = answer      (other types are tag wikis etc. - skipped)
 //
