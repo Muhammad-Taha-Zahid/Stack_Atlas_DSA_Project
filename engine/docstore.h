@@ -1,7 +1,5 @@
 // docstore.h - stores the documents themselves and their ranking metadata.
 //
-// Owner: Member 1 - Muhammad Muthar
-//
 // The index tells us WHICH documents match; the doc store gives us WHAT to
 // show (title, snippet, link) and the numbers used for ranking.
 //
