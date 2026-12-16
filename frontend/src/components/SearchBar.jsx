@@ -1,5 +1,5 @@
 // SearchBar.jsx - the search box with live autocomplete.
-// Owner: Member 1 - Muhammad Muthar
+// Owner: Member 1 - uswa fatima
 //
 // While the user types we ask /api/autocomplete for suggestions (after a
 // 60 ms pause, and cancelling the previous request so old answers never
