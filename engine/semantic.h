@@ -1,6 +1,6 @@
 // semantic.h - finds words with a SIMILAR MEANING, using GloVe word vectors.
 //
-// Owner: Member 3 - Muhammad Ali
+// Owner: Member 3 - Muhammad Asad
 //
 // GloVe (Stanford) gives every English word a list of 100 numbers - a
 // vector - learned from billions of words of text.  Words used in similar
