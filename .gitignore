@@ -1,13 +1,23 @@
-build/
-output/
+# Raw data and built index are too big for Git (see README)
+data/*
+!data/sample/
 index/
-.vscode/
-*.exe
-*.obj
+*.tmp
 __pycache__/
 .pytest_cache/
-test_inverted.bin
-test_inverted.idxtest_out/
-test_inverted.idx
-test_out/
-data/glove/
+.venv/
+venv/
+frontend/node_modules/
+frontend/dist/
+.DS_Store
+COMMIT_PLAN.md
+
+# compiled C++ programs and build folder
+stackatlas
+stackatlas.exe
+test_algorithms
+test_indexing
+test_search
+*.exe
+build/
+HANDOFF_FOR_CLAUDE_CODE.md

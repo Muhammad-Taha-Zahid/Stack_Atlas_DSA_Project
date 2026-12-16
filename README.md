@@ -1,436 +1,223 @@
-# StackAtlas
+# StackAtlas: one search box for ten Stack Exchange sites
 
-A multi-community search engine built on the Brin and Page design. CS-250 Data Structures and Algorithms, NUST SEECS (BESE 16 A), Prof. Dr. Faisal Shafait.
+> StackAtlas uses the C++ search engine and web API of the StackMole project (the group credits and
+> `Owner:` lines in the source files are from that original code; code sharing was allowed by the
+> course instructor on the condition that the interface is different). What is new here: ten sites
+> instead of one, a site filter, a new interface and logo, highlighted search words, clickable links
+> and a results list that shows every match.
 
-StackAtlas searches about 105,000 question-and-answer threads from ten Stack Exchange communities. It follows the structures from "The Anatomy of a Large-Scale Hypertextual Web Search Engine": a lexicon, hit lists, a forward index and an inverted index split into barrels, so a query only loads the parts of the index that hold its words. All index data is stored in our own files. No database is used.
+CS-250 Data Structures and Algorithms project (BESE-2025, Prof. Dr. Faisal Shafait).
+Original engine group: Muhammad Muthar (540395), Muhammad Saad Murtaza (543326), Muhammad Ali (553575).
 
-## Live Demo
+StackAtlas indexes question threads from ten Stack Exchange sites: Computer Science, Software
+Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel and Seasoned Advice
+(cooking), taken from the 2025-12-31 data dump. It follows the design in *"The Anatomy of a
+Large-Scale Hypertextual Web Search Engine"* (Brin & Page): a lexicon, a forward index, and an
+inverted index split into barrels, all stored in files. No database is used.
 
-| Part | URL |
-| --- | --- |
-| Web UI (Vercel) | https://ui-gamma-flax.vercel.app |
-| API (Render) | https://stackatlas-api.onrender.com (try `/health`, `/docs`, `/search?q=bread+flour+yeast`) |
+Features:
+- **ten sites in one index** (up to 10,000 threads per site). The results page lists how many matches each
+  site has and narrows the search to one site; every result links to its own site
+- single-word and multi-word search, with **every matching document listed** (documents that contain all
+  the words first, then those with some of them). The "Every word" switch shows only full matches,
+  and the page size can be 10, 25, 50 or 100. All result pages can be opened
+- **search words are highlighted** in titles, snippets and in the full-document preview
+- **links are clickable**: web addresses in snippets and in the preview open in a new tab, and the link
+  address of every `<a href>` in the original posts is kept (shown as `name (address)`)
+- semantic search using GloVe word vectors
+- autocomplete under 1 ms
+- "did you mean" spelling correction
+- ranking with BM25, word proximity and four metadata fields
+- documents can be added while the engine is running: through the web form, or as a JSON, XML
+  (the dataset's own format) or plain-text file
 
-The deployed demo runs on the small sample data (66 documents). Semantic search is off online because the GloVe file is not in the Docker image; run the project locally to see it. The API runs on a free Render instance that sleeps when idle, so the first request after a pause can take up to a minute.
+### What is different from StackMole
 
-## Team
+- **Ten sites.** `engine/parser.h` reads `data/dump/<site>/Posts.xml` for every site (`SITES` in `config.h`),
+  keeps the best-scored questions that have an answer (at most `PER_SITE_LIMIT` = 10,000 per site), and stores
+  for each thread the title, tags, question, the accepted answer and up to two more top-scored answers
+  (`ANSWERS_KEPT` = 3). Every document has a `site`; the metadata kept for ranking is score, views,
+  accepted answer, answer count, creation date and the site (`meta/site.bin`).
+- **Search.** The reply has the number of matches per site (`sites`), takes a `site` filter, and lists every
+  matching document (full matches first, then partial ones; `all_words` shows only full matches). It also
+  returns the words to highlight. Links use the thread's own site.
+- **Links.** `strip_html` keeps the address of `<a href="http...">` links (shown as `name (address)`).
+- **Interface.** Standard search-engine layout (top bar, result cards, a side panel that can be hidden, and a "View by site" switch that lists the ten sites with their match counts), logo (`branding/`), blue palette
+  (`styles.css`), highlighted words and clickable links (`components/RichText.jsx`). The "How it works" tab
+  is gone, and the "Add documents" page is now **Contribute** (compose / upload / paste JSON, live preview,
+  index status).
+- API: `GET /api/search` takes `site=<key>` and `all_words=true|false`; `size` goes up to 100 and `page` has no
+  small limit.
 
-| Member | Reg. No. | Deliverable 2 | Deliverable 3 |
-| --- | --- | --- | --- |
-| Muhammad Asadullah | 576339 | Inverted index, CMake, tests | Pass 3 one barrel at a time, `BarrelLoader` with read stats, `--query`, FastAPI wrapper |
-| Uswa Fatima | 575207 | Data preparation (Python), sample data, tokenizer, lexicon, build pipeline (`main.cpp`) | Balanced barrel boundaries (`barrels.txt`), short and full tiers, lexicon offsets, regression test, README results |
-| Muhammad Taha Zahid | 552980 | Hit packing, forward index | VarInt and delta encoding of posting lists (`barrel_codec.hpp`), decoding in the loader |
+## Project layout
 
-## Project Status
-
-| # | Deliverable | Deadline | Status |
-| --- | --- | --- | --- |
-| 1 | Project proposal | 15 Nov 2026 | Done |
-| 2 | Lexicon, forward index, inverted index | 29 Nov 2026 | Done |
-| 3 | Barrels | 6 Dec 2026 | Done |
-| 4 | Complete submission | 16 Dec 2026 | Current |
-| 5 | Presentation and viva | 18 Dec 2026 | Planned |
-
-## Dataset
-
-- Source: Stack Exchange Data Dump, 31 Dec 2025 (Internet Archive)
-- Sites: Computer Science, Software Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel, Seasoned Advice (cooking)
-- Files used: Posts.xml from each site archive
-- One document: one question thread (title, tags, question body, accepted answer and up to two top-scored answers)
-- Metadata kept for ranking: Score, ViewCount, AcceptedAnswerId, AnswerCount, CreationDate, site name
-- License: Creative Commons Attribution-ShareAlike (CC BY-SA 2.5, 3.0 or 4.0 depending on post date). Any data subset in this repo carries the same license, and results will link back to the original posts.
-
-The full dump is not stored in this repo. Only a small sample is included in `data/sample/`.
-
-## Architecture
-
-We use a hybrid C++ and Python design with a React front end.
-
-| Layer | Used for |
-| --- | --- |
-| C++17 | Lexicon, forward index, inverted index in barrels, tiers, selective loading, document store, ranking |
-| Python 3.12 | Dataset extraction and cleaning, FastAPI wrapper, tests |
-| React (Vite) | Web UI: search, autocomplete, pagination, add content page |
-| Docker, Render, Vercel | Deployment of the API and the UI |
-
-```
-Browser (React UI, Vercel)
-      |  HTTPS, JSON
-      v
-FastAPI (python/api, Docker on Render)
-      |  runs the C++ program and parses its output
-      v
-build_index (C++)  ->  lexicon.txt + barrels (full_KK / short_KK)
-```
-
-### Indexing pipeline
+The search engine (everything the viva is about) is written in **C++17**, with no
+libraries except the standard library and zlib (to read `.gz` files). Every part is one
+header file in `engine/`. The website (React) and the thin web API (FastAPI) are unchanged.
+The API starts the C++ engine once and talks to it (see `programs/serve.h`).
 
 ```
-Posts.xml (per site)
-      |  prepare_data.py   (parse, clean, sample)
-      v
-  docs.tsv
-      |  build_index  pass 1
-      v
-  lexicon (word -> wordID, document frequency)
-      |  build_index  pass 2
-      v
-  forward index (64 barrels, split by wordID range, 2-byte hits)
-      |  build_index  pass 3  (barrels.txt cuts wordIDs into balanced barrels)
-      v
-  inverted barrels: full_KK.bin/.idx (all hits) + short_KK.bin/.idx (title and tag hits)
-      |
-      v
-  lexicon.txt (word, wordID, docFreq, barrelID, offset, length, shortOffset, shortLength)
+config.h                 every setting and ranking weight in one place
+engine/
+  json.h                 tiny JSON reader/writer (helper)                (Member 1)
+  tokenizer.h            text -> words                                  (Member 1)
+  parser.h               Posts.xml -> documents.jsonl                    (Member 1)
+  docstore.h             documents + ranking metadata on disk           (Member 1)
+  binary_io.h            save / load packed number arrays               (Member 1)
+  lexicon.h              word -> word ID                                 (Member 1)
+  forward_index.h        document -> words with hit lists                (Member 1)
+  postings.h             one word's posting list and its disk format     (Member 2)
+  inverted_index.h       forward index -> inverted index -> barrels      (Member 2)
+  barrels.h              read only the needed bytes; merge new documents (Member 2)
+  lru_cache.h            least-recently-used cache (hash map + linked list) (Member 2)
+  intersect.h            AND / OR of sorted lists (two pointers, galloping, heap) (Member 2)
+  ranking.h              BM25 + proximity + metadata score               (Member 2)
+  search.h               query processing from start to finish           (Member 2)
+  trie.h                 prefix tree: autocomplete + spelling             (Member 3)
+  autocomplete.h         suggestions from lexicon, word pairs, query log (Member 3)
+  semantic.h             similar words with GloVe vectors                 (Member 3)
+  delta_index.h          in-memory index for newly added documents       (Member 3)
+  engine.h               SearchEngine: ties everything together          (Member 3)
+  new_documents.h        checking and adding user documents (JSON/XML/TXT) (Member 3)
+programs/
+  stackatlas.cpp             the main program: one command per tool
+  build_index.h          stackatlas build: the whole index with one command
+  prepare_glove.h        stackatlas prepare-glove: trims GloVe to our vocabulary
+  benchmark.h            stackatlas benchmark: speed and memory measurements
+  inspect_index.h        stackatlas inspect: prints the lexicon / forward index / barrels (for the viva)
+  serve.h                stackatlas serve: the engine side of the web API
+api/main.py              FastAPI web API                                  (Member 3)
+api/engine_process.py    starts "stackatlas serve" and talks to it            (Member 3)
+config.py                settings of the web API only
+frontend/                React app (Vite)                                 (Member 1)
+tests/test_*.cpp         C++ test programs (algorithms, indexing, search; 899 checks), with a tiny fixture of real-format posts
+tests/test_api.py        tests of the HTTP API (pytest)
+CMakeLists.txt, build.sh, build.bat   ways to compile the engine
+.github/workflows/       GitHub Actions: compiles, runs the tests and the React build on every push
+data/sample/             small real sample of the dump (for tests and the online demo)
+Dockerfile, render.yaml  deployment to Render's free tier
 ```
 
-### Key design choices
+## Running it on your laptop
 
-- Hits are 2 bytes: 3 bits for the field type (title, tag, question, answer, code) and 13 bits for the word position (capped at 8191).
-- No stemming. Tokens are lowercase alphanumeric, so they stay consistent with GloVe vectors and autocomplete later.
-- Stop words are indexed, so a query like "data structures and algorithms" can match all four words.
-- Forward index is split into 64 barrels by equal wordID ranges. wordIDs are given in first-seen order, so common words get small IDs and equal ranges would make the first barrels huge.
-- The inverted index uses its own barrels (Deliverable 3). `BarrelMap::balanced` cuts the wordIDs into 64 contiguous ranges that hold about the same number of postings (sum of docFreq). Ranges stay contiguous, so offset tables stay sorted by wordID. The ranges are saved in `barrels.txt`.
-- Pass 3 builds one inverted barrel at a time. For barrel k it reads only the forward barrels that touch its wordID range, keeps the words inside the range and writes two tiers: `full_KK` (every hit) and `short_KK` (title and tag hits only), as in Brin and Page section 4.2.6.
-- A query does not load whole barrels. `BarrelLoader` takes the query words, reads barrelID, offset and length from the lexicon, opens only the barrel files of those words and reads only their blocks. It reads the short tier first. If fewer than 10 documents contain all the words, it reads the full tier of the same words too. It reports how many barrel files it opened and how many bytes it read.
-- Posting lists are sorted by docID, which makes multi-word intersection fast.
-- Posting lists are compressed: each docID is stored as the gap from the previous docID, and gaps and hit counts are written as base-128 VarInts (1 byte for values below 128). Hits stay 2 bytes.
+You need a **C++17 compiler** (g++ 9+, clang 10+ or Visual Studio 2019+) with **zlib**,
+**Python 3.10 or newer** (for the web API) and **Node.js 20.19 or newer** (for the React app).
+On Windows the easiest compiler is MSYS2: `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib`.
 
-## Search and Ranking
-
-`build_index --search` (class `SearchEngine`) loads the posting lists of the query words through `BarrelLoader`, intersects or merges them, scores the candidate documents and reads the title, tags and a snippet of the top results from a direct-seek document store (`DocStore`).
-
-The score adds up, for every query word in a document:
-
-- a weight for the field of each hit: title 5.0, tag 4.0, question 2.0, answer 1.5, code 1.0
-- a proximity bonus when query words are close to each other (adjacent words get the biggest bonus)
-- a small bonus for hits near the start of a field
-
-The weights are in `ScoreWeights` in `cpp/src/search.hpp`. The `/search` endpoint of the API returns documents that match all query words. Documents with more exact word matches come first. The score is the field weight of the hits (title 5, tag 4, question 2, answer 1, code 1), with a lower weight for similar words, multiplied by a boost for score, views, accepted answer and newer creation date.
-
-### Autocomplete, semantic search and new documents
-
-- Autocomplete: a trie built from the lexicon (`trie.cpp`), served by `GET /suggest`.
-- Semantic search: GloVe word vectors find words with a similar meaning (`semantic.cpp`). It needs the GloVe file (see How to Run).
-- New documents: `POST /add` puts them into a delta barrel (`delta_barrel.cpp`), which is merged without rebuilding the whole index.
-
-## Web UI
-
-The React UI is in `ui/` (Vite). It has:
-
-- a search box with an autocomplete dropdown (keyboard support, ARIA combobox)
-- results with title, score, answers, views, date and tags, paginated 10 per page
-- the list of similar words that were also searched, when semantic search is on
-- an "Add content" page with a form and file upload (JSON or plain text)
-- a responsive layout and visible keyboard focus, skip link and labelled inputs
-
-The autocomplete calls `GET /suggest?q=` and the add page calls `POST /add`.
-
-## Barrel Results (Deliverable 3)
-
-Measured on the sample data in `data/sample/` (66 documents, 1,711 words, 5,362 postings, 7,906 hits). Run `build_index` and `--query` as in "How to Run" to get the same numbers.
-
-### Balancing
-
-Postings per barrel, 64 barrels. Equal ranges is the Deliverable 2 split (same number of words per barrel). Balanced is `BarrelMap::balanced` (same number of postings per barrel).
-
-| Split | Smallest barrel | Average | Largest barrel | Largest / average |
-| --- | --- | --- | --- | --- |
-| Equal wordID ranges | 10 | 83.8 | 356 | 4.25 |
-| Balanced by postings | 69 | 83.8 | 139 | 1.66 |
-
-On disk, the forward barrels (equal ranges) go from 88 to 4,264 bytes. The balanced inverted `full_KK.bin` barrels go from 316 to 1,108 bytes.
-
-### Encoding
-
-| Inverted index | Size |
-| --- | --- |
-| Deliverable 2 layout (uint32 docID, uint16 hit count, uint16 hits) | 54,828 bytes |
-| VarInt + delta, all 64 `full_KK.bin` files | 26,536 bytes (48 percent) |
-| VarInt + delta, all 64 `short_KK.bin` files (title and tag hits) | 3,248 bytes |
-
-### Selective loading
-
-Each query below reads only the blocks of its own words. Every other barrel is never opened.
-
-| Query | Barrel files opened | Bytes read |
-| --- | --- | --- |
-| `algorithm` | 2 (1 short, 1 full) | 54 |
-| `graph` | 2 (1 short, 1 full) | 32 |
-| `binary search tree` | 2 (1 short, 1 full) | 172 |
-| `bread flour yeast` | 5 (2 short, 3 full) | 106 |
-
-The three words of `binary search tree` have nearby wordIDs, so they share one barrel. The short tier is read first. On the small sample fewer than 10 documents match, so the full tier is read too.
-
-### Correctness
-
-`cpp/tests/test_barrels_regression.cpp` builds the sample index both ways: the Deliverable 2 way (one inverted file with every word) and the barrel way. It checks that every word gets the same documents and hits from its barrel, that every short list is the full list with only title and tag hits, and that a one-word query opens at most one barrel file per tier.
-
-## Results on 105,000 Documents
-
-Measured on the full corpus: 105,000 documents (10 sites x 10,500 threads), built with `python/benchmark_100k.py`.
-
-| Measurement | Result |
-| --- | --- |
-| 1-word query (C++ search, average) | 2.61 ms |
-| 5-word query (C++ search, average) | 180.10 ms |
-| Add documents and merge the delta barrel | 1.06 s |
-| Peak memory of the benchmark (HWM) | 154.53 MB |
-
-Live memory with the API running (`ps` RSS): the Python worker 178.40 MiB and the C++ index server (`--serve`) 109.51 MiB, 287.91 MiB together. With the reloader and the resource tracker the whole process group uses 332.38 MiB, far below 2 GB.
-
-### Known limitation
-
-The table above times the C++ search. Through the Python API (`Engine.search`, with `semantic=True`) a very common word is slow: the query `the` matches 103,889 documents and took about 4.56 s. The API parses, scores and sorts every matching document before it cuts out the requested page. Queries with specific words, which is the normal case, stay well within the targets. A fix would be to score only the top candidates or to cap very common words.
-
-## Repository Structure
-
-```
-stackatlas/
-├── README.md
-├── Dockerfile                     # builds build_index and the sample index, runs the API
-├── .dockerignore
-├── .gitignore
-├── data/
-│   └── sample/
-│       ├── cs.stackexchange.com/Posts.xml
-│       ├── cooking.stackexchange.com/Posts.xml
-│       └── docs.tsv               # output of prepare_data.py
-├── docs/
-│   └── file_formats.md            # exact byte layout of every index file
-├── python/
-│   ├── prepare_data.py            # Posts.xml -> docs.tsv, prints median word count
-│   ├── requirements.txt
-│   ├── benchmark_100k.py          # builds and checks the large index
-│   ├── api/
-│   │   ├── engine.py              # runs build_index and parses its output
-│   │   └── main.py                # FastAPI endpoints
-│   └── tests/
-│       ├── test_prepare_data.py
-│       └── test_api.py
-├── ui/                            # React UI (Vite)
-│   ├── package.json
-│   ├── .env.production            # API URL used by the production build
-│   └── src/
-│       ├── main.jsx
-│       ├── App.jsx                # search page, autocomplete, pagination, add content page
-│       ├── api.js                 # calls to the API
-│       └── index.css
-├── cpp/
-│   ├── CMakeLists.txt
-│   ├── src/
-│   │   ├── field.hpp              # field types (title, tag, question, answer, code)
-│   │   ├── tokenizer.hpp/.cpp
-│   │   ├── doc_reader.hpp/.cpp    # reads docs.tsv
-│   │   ├── lexicon.hpp/.cpp
-│   │   ├── hits.hpp/.cpp
-│   │   ├── forward_index.hpp/.cpp
-│   │   ├── inverted_index.hpp/.cpp
-│   │   ├── barrels.hpp/.cpp       # BarrelMap: balanced wordID ranges, barrels.txt
-│   │   ├── tiers.hpp/.cpp         # short and full tier, barrel file names
-│   │   ├── barrel_codec.hpp       # VarInt and delta encoding of posting lists
-│   │   ├── build_inverted.hpp/.cpp # pass 3, one inverted barrel at a time
-│   │   ├── lookup_word.hpp/.cpp   # one word from its full barrel
-│   │   ├── barrel_loader.hpp/.cpp # selective loading for a query, with stats
-│   │   ├── doc_store.hpp/.cpp     # direct-seek document metadata
-│   │   ├── search.hpp/.cpp        # ranking and retrieval engine
-│   │   ├── trie.hpp/.cpp          # autocomplete
-│   │   ├── semantic.hpp/.cpp      # similar words with GloVe
-│   │   ├── delta_barrel.hpp/.cpp  # adding new documents
-│   │   └── main.cpp               # build_index: build, --lookup, --query, --search
-│   └── tests/                     # GoogleTest
-└── output/                        # generated index files (git-ignored)
-```
-
-## Requirements
-
-- Python 3.12 and `pip install -r python/requirements.txt` (lxml, pytest, fastapi, uvicorn, httpx)
-- A C++17 compiler (g++ 9+ or MSVC 2019+)
-- CMake 3.16+ (GoogleTest is downloaded automatically by CMake)
-- Node.js 20+ and npm, only for the UI
-
-## How to Run
-
-### 1. Prepare the data (Python)
+### 1. Build the C++ engine
 
 ```bash
-cd python
-python prepare_data.py --input-dir ../data/sample --out ../output/docs.tsv --per-site 10000
+./build.sh                       # Linux / macOS     (Windows: build.bat)
 ```
 
-For the full dataset, put each site's Posts.xml in its own folder under one input directory and point `--input-dir` at it. The script prints the number of documents and the median and mean word count per document.
-
-### 2. Build the C++ indexer
-
-Linux / macOS:
+or with CMake (also works with Visual Studio):
 
 ```bash
-cd cpp
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake -B build && cmake --build build --config Release
 ```
 
-Windows (Developer Command Prompt):
+Both put `stackatlas` (`stackatlas.exe` on Windows) and the test programs in the project folder.
+Without zlib, compile with `-DSTACKATLAS_NO_ZLIB` and extract `.gz` files before building the index.
+
+### 2. Install the website
 
 ```bash
-cd cpp
-cmake -S . -B build
-cmake --build build --config Release
+python -m venv .venv
+.venv\Scripts\activate          # Windows   (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements-dev.txt
+cd frontend && npm install && npm run build && cd ..
 ```
 
-If you pull new `.cpp` files, run the `cmake -S ... -B ...` line again. CMake only looks for new files when it configures.
+### 3. Get the data (not in Git: it is too big)
 
-### 3. Build the indexes
+- **Dataset:** from the 2025-12-31 release on archive.org (item `stackexchange_20251231`) download the ten files
+  `cs`, `softwareengineering`, `biology`, `chemistry`, `history`, `philosophy`, `law`, `academia`, `travel` and
+  `cooking` `.stackexchange.com.7z`, and extract only `Posts.xml` of each into its own folder:
+
+  ```bash
+  cd data
+  for s in cs softwareengineering biology chemistry history philosophy law academia travel cooking; do
+    mkdir -p dump/$s && 7z x -odump/$s $s.stackexchange.com.7z Posts.xml
+  done
+  ```
+- **Word vectors:** download `glove.6B.zip` from https://nlp.stanford.edu/projects/glove/,
+  extract it, and put `glove.6B.100d.txt` in `data/`.
+
+### 4. Build the index (a few minutes for the ten sites)
 
 ```bash
-./build/build_index --docs ../output/docs.tsv --out ../output
+./stackatlas build data/dump                 # all ten sites, 10,000 threads each
+./stackatlas build data/dump --per-site 0    # every thread of every site (large)
+./stackatlas prepare-glove data/glove.6B.100d.txt
 ```
 
-This runs all three passes and writes 64 forward barrels, the inverted barrels (`full_KK` and `short_KK`, each with its offset table), `barrels.txt` and `lexicon.txt`.
+To try it in seconds without the full dump, build from the sample (Software Engineering only) instead:
+`./stackatlas build data/sample/Posts_sample.xml.gz --site softwareengineering`, then
+`cp data/sample/glove_* index/` for semantic search.
 
-### GloVe vectors (for semantic search)
-
-Download GloVe 6B and keep the 100d file at `data/glove/glove.6B.100d.txt`. The folder is git-ignored. From the repository root (Windows cmd):
-
-```
-mkdir data\glove
-curl -L -o data\glove\glove.6B.zip https://nlp.stanford.edu/data/glove.6B.zip
-tar -xf data\glove\glove.6B.zip -C data\glove glove.6B.100d.txt
-```
-
-The API picks the file up from that path, or from `STACKATLAS_GLOVE`. Without it, search still works with exact words only.
-
-### 4. Look up a word (demo)
+### 5. Use it from the terminal (good for the viva)
 
 ```bash
-./build/build_index --out ../output --lookup python
+./stackatlas search "binary search tree"
+./stackatlas search "fast sorting" --semantic
+./stackatlas suggest "unit te"
+./stackatlas inspect word python         # lexicon entry, barrel, posting list
+./stackatlas inspect doc 42              # forward index of one document
+./stackatlas inspect barrels             # all barrels and their sizes
 ```
 
-Prints the docIDs that contain the word, with each hit's field type and position. It reads one block of one full barrel.
-
-### 5. Load only the barrels of a query (demo)
+### 6. Start the website
 
 ```bash
-./build/build_index --out ../output --query "binary search tree"
+uvicorn api.main:app --port 8000
 ```
 
-Prints how many documents each word has, which tier was used and how many documents contain all the words. The last line shows how many barrel files were opened and how many bytes were read, for example `barrels opened: 4 (2 short, 2 full), bytes read: 142 (52 short, 90 full)`.
+Open http://localhost:8000 for the app, or http://localhost:8000/docs to try the API directly.
+The API starts `./stackatlas serve` by itself (set `STACKATLAS_BIN` if the program is somewhere else).
 
-### 6. Search with ranking (demo)
+While working on the React code, also run `npm run dev` inside `frontend/`. Then open
+http://localhost:5173: the page reloads on every save, and `/api` calls are forwarded to port 8000.
+
+### 7. Tests and benchmark
 
 ```bash
-./build/build_index --out ../output --search "binary search tree" --top 5
+./test_algorithms && ./test_indexing && ./test_search   # all engine tests
+python -m pytest                     # the HTTP API tests
+./stackatlas benchmark                   # speed of searches, autocomplete, memory
 ```
 
-Adds `--and` to return only documents that contain every query word. Prints the ranked documents with score, tags and a snippet.
+## Deployment (free)
 
-### 7. Run tests
+1. Push the repository to GitHub.
+2. Optional, to enable semantic search online: after `stackatlas prepare-glove`, copy
+   `index/glove_vectors.npy` and `index/glove_vocab.txt` into `data/sample/` and commit them.
+3. On https://render.com choose **New → Blueprint**, pick the repository, and Render reads
+   `render.yaml`. The Dockerfile builds the React app, compiles the C++ engine, installs Python and indexes
+   `data/sample/`.
 
-```bash
-# Python
-cd python && pytest
+Render's free plan has 512 MB of memory and sleeps when nobody uses it, so the online
+demo runs on the sample. The full-scale index is demonstrated on a laptop, as the
+project description allows. Documents added online are lost when the free server restarts.
 
-# C++
-cd cpp && ctest --test-dir build --output-on-failure
-```
+## API
 
-The API tests in `python/tests/test_api.py` need the `build_index` binary and an index of the sample data. If they are missing, those tests are skipped. Set the environment variables from step 8 to point at them.
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/search?q=&page=&size=&semantic=` | ranked results with snippets, timing and spelling correction |
+| GET | `/api/autocomplete?q=` | up to 5 suggestions |
+| GET | `/api/documents/{id}` | the full document |
+| POST | `/api/documents` | add one document (JSON, our format or the dataset's) or a list of them |
+| POST | `/api/documents/upload` | add documents from a `.json`, `.xml` (Posts.xml rows) or `.txt` file |
+| POST | `/api/merge` | merge new documents into the barrels now |
+| GET | `/api/stats` | index sizes, cache hits, memory, last merge |
 
-### 8. Run the API (FastAPI wrapper)
+## Data licence and attribution
 
-The wrapper in `python/api/` runs the C++ `build_index` binary and returns JSON, so the UI never touches the index files.
-
-```bash
-pip install -r python/requirements.txt
-cd python
-uvicorn api.main:app --reload
-```
-
-Open http://127.0.0.1:8000/docs to try the endpoints: `/search?q=binary+search+tree`, `/lookup/{word}`, `/doc/{doc_id}` and `/health`. By default the API uses `cpp/build/build_index`, `output/` and `output/docs.tsv`. Set `STACKATLAS_BIN`, `STACKATLAS_INDEX` and `STACKATLAS_DOCS` to use other paths.
-
-| Endpoint | What it returns |
-| --- | --- |
-| `GET /search?q=&limit=&offset=` | Documents that match all query words (similar words count too when `semantic=true`), ranked, with `total`, the page of results and the barrel and byte statistics of the loader |
-| `GET /suggest?q=` | Autocomplete suggestions for what has been typed |
-| `POST /add` | Adds a JSON list of documents (`title`, `site`, `tags`, `body`), up to 500 at a time |
-| `GET /lookup/{word}` | The posting list of one word |
-| `GET /doc/{id}` | Title, site and tags of one document |
-| `GET /health` | Whether the binary and the index were found, and the number of documents |
-
-### 9. Run the UI
-
-```bash
-cd ui
-npm install
-npm run dev
-```
-
-Open http://localhost:5173. The UI calls the API at `http://127.0.0.1:8000` by default. Set `VITE_API_URL` to use another API. `npm run build` creates the production build in `ui/dist`, using the URL in `ui/.env.production`.
-
-## Deployment
-
-- **API:** the `Dockerfile` in the repository root installs g++ and CMake, builds `build_index`, builds the index from `data/sample/docs.tsv` and starts `uvicorn` on `$PORT`. It is deployed as a Docker web service on Render (free instance).
-- **UI:** `ui/` is deployed on Vercel with the Vercel CLI (`npx vercel --prod` from the `ui` folder). The production build gets the API address from `ui/.env.production`.
-
-To run the API with Docker locally:
-
-```bash
-docker build -t stackatlas-api .
-docker run -p 8000:8000 stackatlas-api
-```
-
-## Output File Formats
-
-These are the final layouts of all index files.
-
-| File | Contents |
-| --- | --- |
-| `docs.tsv` | One document per line. Columns: docID, site, score, viewCount, answerCount, hasAccepted, creationDate, title, tags, questionText, answerText, codeText. Tabs and newlines in text are escaped. |
-| `lexicon.txt` | One line per word: word, wordID, docFreq, barrelID, offset, length, shortOffset, shortLength |
-| `barrels.txt` | One line per inverted barrel: barrelID, firstWordID, endWordID (exclusive), numWords, postings |
-| `forward_XX.bin` | For each document with a word in this barrel: docID (uint32), numWords (uint32), then for each word sorted by wordID: wordID (uint32), numHits (uint16), then numHits hits (uint16 each) |
-| `full_KK.bin` | For each word of barrel KK in wordID order, one block. For each document sorted by docID: docID gap (VarInt, the first one is the docID itself), hitCount (VarInt), then hitCount hits (uint16 each) |
-| `short_KK.bin` | Same layout, but only title and tag hits. Documents without such a hit and words without any are left out |
-| `full_KK.idx`, `short_KK.idx` | One 16 byte entry per word in wordID order: wordID (uint32), offset (uint64, byte position of the word's block in the matching .bin file), length (uint32, size of the block in bytes) |
-
-Numbers are written field by field in the machine's native byte order (little endian on x86), so there is no struct padding. To look up a word, read its offset and length from `lexicon.txt` (the same values are in the .idx file), seek to `offset` in the .bin file and read `length` bytes. The whole file is never loaded. Exact byte layouts of every index file are in [docs/file_formats.md](docs/file_formats.md).
-
-## Team Contributions
-
-| Member | Deliverable 2 | Deliverable 3 | Deliverable 4 |
-| --- | --- | --- | --- |
-| Muhammad Asadullah | inverted_index, CMake, C++ tests, README | `build_inverted`, `lookup_word`, `barrel_loader`, `--query`, FastAPI wrapper and its tests | React UI, `POST /add`, Dockerfile, deployment on Render and Vercel, final README |
-| Uswa Fatima | `prepare_data.py`, Python tests, tokenizer, doc_reader, `field.hpp`, lexicon, `lexicon.txt`, `main.cpp`, sample data | `barrels.hpp/.cpp`, `tiers.hpp/.cpp`, lexicon offset columns, barrel and tier tests, regression test | Autocomplete and semantic search |
-| Muhammad Taha Zahid | hits, forward_index, forward index test | `barrel_codec.hpp`, codec in the writer and the loader, codec tests, file format docs | `DocStore`, ranking engine and `--search`; dynamic content and benchmarks |
-
-Commit history is the source of truth for individual contributions (`git log --author`).
-
-## Git Workflow
-
-- Public GitHub repository, as required by the course
-- Feature branches merged through pull requests
-- Conventional commit messages: `feat:`, `fix:`, `docs:`, `test:`, `chore:`
-- Regular commits from every member
-
-## Windows build notes
-
-The old MinGW 6.3 is too old for C++17 and GoogleTest. Use MinGW 9 or newer (for example the WinLibs GCC) and the CMake from cmake.org, since the CMake bundled with some MinGW packages cannot download GoogleTest. Then build with:
-
-```
-cmake -S cpp -B build -G "MinGW Makefiles"
-cmake --build build
-build\run_tests.exe
-```
-
-## Academic Integrity and AI Use
-
-All code is written and understood by the team. AI assistants were used only as learning aids, in line with the course policy. Every member can explain the code they are responsible for.
-
-## License and Attribution
-
-- Code: Coursework, all rights reserved
-- Data: Stack Exchange content is licensed under CC BY-SA. Attribution is kept in each document's source site and post ID. Any shared subset uses the same terms.
-- References:
-  - S. Brin and L. Page, "The Anatomy of a Large-Scale Hypertextual Web Search Engine," 1998.
-  - Stack Exchange Data Dump, 31 Dec 2025 release, Internet Archive.
-  - J. Pennington et al., "GloVe: Global Vectors for Word Representation," EMNLP 2014 (used for semantic search).
+All questions and answers come from
+[Software Engineering Stack Exchange](https://softwareengineering.stackexchange.com) and are
+licensed under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/). Older posts use
+version 2.5 or 3.0, as recorded in each post's `ContentLicense` field. Every result links to
+the original post and shows its author and licence version. The raw dump is not stored in
+this repository. Only the small sample in `data/sample/` is included, with the same
+attribution. GloVe vectors: Pennington, Socher & Manning (2014), Stanford NLP, Public Domain
+Dedication and License.

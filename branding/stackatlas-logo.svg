@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 72" role="img" aria-label="StackAtlas">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B2545"/><stop offset="1" stop-color="#1D4ED8"/></linearGradient></defs>
+  <g transform="translate(4 4)">
+    <rect width="64" height="64" rx="16" fill="url(#g)"/>
+    <path d="M32 9 52 19 32 29 12 19Z" fill="#BFDBFE"/>
+    <path d="M12 27.5 32 37.5 52 27.5" fill="none" stroke="#93C5FD" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 36 32 46 52 36" fill="none" stroke="#60A5FA" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="43" cy="42" r="9.5" fill="#1D4ED8" stroke="#fff" stroke-width="4"/>
+    <path d="M50 49.5 57 57" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <text x="84" y="50" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="40" font-weight="800" letter-spacing="-0.8"><tspan fill="#0B2545">Stack</tspan><tspan fill="#1D4ED8">Atlas</tspan></text>
+</svg>
