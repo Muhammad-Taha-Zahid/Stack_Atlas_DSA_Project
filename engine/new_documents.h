@@ -1,7 +1,4 @@
 // new_documents.h - checking documents sent by users, and adding them.
-//
-// Owner: Member 3 - Muhammad Ali   (this was the second half of engine.py)
-//
 // A user can add documents three ways (the project asks for all of them):
 //     manually     the "Add documents" page sends one JSON object
 //     JSON file    one object, a list of objects, or {"documents": [...]}
