@@ -1,7 +1,4 @@
 // postings.h - the posting list of ONE word, and how it is stored on disk.
-//
-// Owner: Member 2 - Muhammad Saad Murtaza
-//
 // A posting list says: "this word appears in these documents, this often,
 // at these positions".  Documents are kept SORTED by doc ID, which is what
 // makes fast intersection (intersect.h) and binary search possible.
