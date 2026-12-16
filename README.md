@@ -7,7 +7,6 @@
 > and a results list that shows every match.
 
 CS-250 Data Structures and Algorithms project (BESE-2025, Prof. Dr. Faisal Shafait).
-Original engine group: Muhammad Muthar (540395), Muhammad Saad Murtaza (543326), Muhammad Ali (553575).
 
 StackAtlas indexes question threads from ten Stack Exchange sites: Computer Science, Software
 Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel and Seasoned Advice
