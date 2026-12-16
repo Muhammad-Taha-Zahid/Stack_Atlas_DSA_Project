@@ -1,6 +1,6 @@
 // prepare_glove.h - keeps only the GloVe vectors of words in OUR lexicon.
 //
-// Owner: Member 3 - Muhammad Ali
+// Owner: Member 3 - Muhammad Asad
 //
 // glove.6B.100d.txt has 400,000 words (about 330 MB).  Most of them never
 // appear in our documents, so we keep only the ones that do, normalise every
