@@ -1,6 +1,7 @@
 # StackAtlas: technical documentation
 
-CS-250 Data Structures and Algorithms. Uswa Fatima, Muhammad Taha Zahid, Muhammad Asadullah
+CS-250 Data Structures and Algorithms. Muhammad Muthar (540395), Muhammad Saad Murtaza (543326),
+Muhammad Ali (553575).
 
 ## 1. Overview
 

@@ -1,6 +1,8 @@
 // inspect_index.h - prints the index in a human-readable form.  Handy in the
 // viva to SHOW the lexicon, forward index, inverted index and barrels.
 //
+// Owner: Member 1 - Muhammad Muthar (lexicon, forward) and Member 2 - Muhammad Saad Murtaza (inverted, barrels)
+//
 // Usage:
 //     stackatlas inspect word python        # lexicon + posting list + barrel
 //     stackatlas inspect doc 42             # forward index of document 42

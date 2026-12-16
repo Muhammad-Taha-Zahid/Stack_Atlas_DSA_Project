@@ -1,5 +1,7 @@
 // forward_index.h - for every DOCUMENT, the list of words it contains.
 //
+// Owner: Member 1 - Muhammad Muthar
+//
 //     forward index:   document  ->  words in it (with hits)
 //     inverted index:  word      ->  documents containing it   (built FROM this)
 //

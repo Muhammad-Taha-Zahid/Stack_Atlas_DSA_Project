@@ -3,6 +3,7 @@ main.py - the web API (FastAPI).  It is a thin layer: every endpoint just
 asks the C++ search engine (the `stackatlas serve` program, see
 engine_process.py) and returns its answer as JSON.
 
+Owner: Member 3 - Muhammad Ali
 
 Run it (from the project folder):
     uvicorn api.main:app --port 8000

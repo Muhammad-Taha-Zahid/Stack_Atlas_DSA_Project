@@ -1,5 +1,7 @@
 // Pagination.jsx - "‹ 1 2 3 … 40 ›" under the results.  Every page of the result list can be reached:
 // the first and last page are always shown, with a window of pages around the current one.
+// Owner: Member 1 - Muhammad Muthar
+
 export default function Pagination({ page, pages, onPage }) {
   if (pages <= 1) return null;
   const wanted = new Set([1, pages]);

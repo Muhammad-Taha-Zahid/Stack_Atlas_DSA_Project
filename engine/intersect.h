@@ -1,5 +1,7 @@
 // intersect.h - combining sorted lists of document IDs.
 //
+// Owner: Member 2 - Muhammad Saad Murtaza
+//
 // Every posting list is sorted by doc ID.  That lets us combine lists much
 // faster than comparing every document with every other document.
 //

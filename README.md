@@ -1,10 +1,13 @@
 # StackAtlas: one search box for ten Stack Exchange sites
 
-> What is new here: ten sites
+> StackAtlas uses the C++ search engine and web API of the StackMole project (the group credits and
+> `Owner:` lines in the source files are from that original code; code sharing was allowed by the
+> course instructor on the condition that the interface is different). What is new here: ten sites
 > instead of one, a site filter, a new interface and logo, highlighted search words, clickable links
 > and a results list that shows every match.
 
 CS-250 Data Structures and Algorithms project (BESE-2025, Prof. Dr. Faisal Shafait).
+Original engine group: Muhammad Muthar (540395), Muhammad Saad Murtaza (543326), Muhammad Ali (553575).
 
 StackAtlas indexes question threads from ten Stack Exchange sites: Computer Science, Software
 Engineering, Biology, Chemistry, History, Philosophy, Law, Academia, Travel and Seasoned Advice
@@ -28,7 +31,7 @@ Features:
 - documents can be added while the engine is running: through the web form, or as a JSON, XML
   (the dataset's own format) or plain-text file
 
-### Main Features of StackAtlas
+### What is different from StackMole
 
 - **Ten sites.** `engine/parser.h` reads `data/dump/<site>/Posts.xml` for every site (`SITES` in `config.h`),
   keeps the best-scored questions that have an answer (at most `PER_SITE_LIMIT` = 10,000 per site), and stores
@@ -148,8 +151,9 @@ cd frontend && npm install && npm run build && cd ..
 ./stackatlas prepare-glove data/glove.6B.100d.txt
 ```
 
-To try it in seconds without the full dump, build from the sample (Software Engineering only) instead:
-`./stackatlas build data/sample/Posts_sample.xml.gz --site softwareengineering`, then
+To try it in seconds without the full dump, build from a sample instead:
+`./stackatlas build data/sample/dump` (the ten-site sample made by `python tools/make_sample.py`, see
+`data/sample/README.md`) or `./stackatlas build data/sample/Posts_sample.xml.gz --site softwareengineering`., then
 `cp data/sample/glove_* index/` for semantic search.
 
 ### 5. Use it from the terminal (good for the viva)

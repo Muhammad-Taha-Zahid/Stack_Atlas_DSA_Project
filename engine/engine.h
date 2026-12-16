@@ -1,5 +1,7 @@
 // engine.h - the SearchEngine object that ties every part together.
 //
+// Owner: Member 3 - Muhammad Ali
+//
 // The web API (api/main.py) only talks to this class (through the
 // "stackatlas serve" program).  On start-up it loads:
 //     lexicon        word -> word ID           (fully in memory, it is small)

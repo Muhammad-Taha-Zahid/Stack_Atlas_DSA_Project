@@ -1,4 +1,6 @@
 // api.js - every call from the browser to our Python API lives here.
+// Owner: Member 1 - Muhammad Muthar
+
 async function request(path, options = {}) {
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));

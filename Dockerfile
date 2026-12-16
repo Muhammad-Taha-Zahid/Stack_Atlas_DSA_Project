@@ -1,5 +1,5 @@
 # Dockerfile - builds ONE container with the React app, the API, the C++ engine and a small index.
-# Used by Render (render.yaml).
+# Owner: Member 3 - Muhammad Ali.  Used by Render (render.yaml).
 
 # ---- stage 1: build the React app into plain files ----
 FROM node:22-slim AS frontend
@@ -20,9 +20,12 @@ COPY . .
 COPY --from=frontend /app/frontend/dist ./frontend/dist
 RUN g++ -std=c++17 -O2 -pthread programs/stackatlas.cpp -o stackatlas -lz
 
-# Free hosting has 512 MB of memory, so the online demo indexes the sample in
-# data/sample/.  Word vectors are added if they were committed there.
-RUN ./stackatlas build data/sample/Posts_sample.xml.gz \
+# Free hosting has 512 MB of memory, so the online demo indexes the small sample in data/sample/:
+# data/sample/dump/<site>/Posts.xml.gz for the ten sites (made with tools/make_sample.py), or the
+# older single-site Posts_sample.xml.gz if the ten-site sample is not there.
+# Word vectors are added if they were committed there.
+RUN if [ -d data/sample/dump ]; then ./stackatlas build data/sample/dump; \
+    else ./stackatlas build data/sample/Posts_sample.xml.gz --site softwareengineering; fi \
     && (cp data/sample/glove_vectors.npy data/sample/glove_vocab.txt index/ 2>/dev/null || true)
 
 ENV PORT=8000

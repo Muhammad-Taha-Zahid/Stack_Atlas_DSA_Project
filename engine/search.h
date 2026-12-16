@@ -1,5 +1,7 @@
 // search.h - answers a query: finds, scores and sorts matching documents.
 //
+// Owner: Member 2 - Muhammad Saad Murtaza
+//
 // The steps for a query such as "binary search tree":
 //
 //  1. TOKENISE the query with the same tokenizer as the documents

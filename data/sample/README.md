@@ -12,3 +12,12 @@ and the same licence.
 
 The full dump is **not** stored in this repository (see the main README for how to
 download it).
+
+## Ten-site sample
+
+`data/sample/dump/<site>/Posts.xml.gz` (created by `python tools/make_sample.py`) holds a few hundred
+threads from each of the ten sites (cs, softwareengineering, biology, chemistry, history, philosophy,
+law, academia, travel, cooking): the best-scored questions that have an answer, each with its accepted
+answer and up to two more top-scored answers. The rows are copied unchanged from the 31 December 2025
+dump, so the same CC BY-SA licence and attribution apply. Build it with `./stackatlas build data/sample/dump`.
+The online demo uses this sample.
