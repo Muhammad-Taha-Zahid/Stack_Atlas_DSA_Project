@@ -1,6 +1,6 @@
 // build_index.h - builds the whole index from Posts.xml in one command.
 //
-// Owner: Member 1 - Muhammad Muthar (steps 1-2) and Member 2 - Muhammad Saad Murtaza (step 3)
+// Owner: Member 1 - Uswa (steps 1-2) and Member 2 - Muhammad taha (step 3)
 //
 // Usage (from the project folder):
 //     stackatlas build data/dump                   the ten sites:  data/dump/<site>/Posts.xml
