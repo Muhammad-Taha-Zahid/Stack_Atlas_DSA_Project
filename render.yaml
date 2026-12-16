@@ -1,0 +1,7 @@
+# Render "Blueprint": tells Render how to deploy this repository (free plan).
+services:
+  - type: web
+    name: stackatlas-search
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/stats

@@ -1,25 +1,30 @@
+# Dockerfile - builds ONE container with the React app, the API, the C++ engine and a small index.
+# Owner: Member 3 - Muhammad Ali.  Used by Render (render.yaml).
+
+# ---- stage 1: build the React app into plain files ----
+FROM node:22-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/package.json ./
+RUN npm install
+COPY frontend/ ./
+RUN npm run build
+
+# ---- stage 2: compile the C++ engine, run the Python web API ----
 FROM python:3.12-slim
-
-RUN apt-get update && apt-get install -y --no-install-recommends g++ cmake make git ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+COPY --from=frontend /app/frontend/dist ./frontend/dist
+RUN g++ -std=c++17 -O2 -pthread programs/stackatlas.cpp -o stackatlas -lz
 
-COPY cpp ./cpp
-RUN cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release \
-    && cmake --build build --target build_index
+# Free hosting has 512 MB of memory, so the online demo indexes the sample in
+# data/sample/.  Word vectors are added if they were committed there.
+RUN ./stackatlas build data/sample/Posts_sample.xml.gz \
+    && (cp data/sample/glove_vectors.npy data/sample/glove_vocab.txt index/ 2>/dev/null || true)
 
-RUN pip install --no-cache-dir fastapi uvicorn
-
-COPY python ./python
-COPY data/sample ./data/sample
-
-# the index is built from the sample data when the image is built
-RUN build/build_index --docs data/sample/docs.tsv --out index
-
-ENV STACKATLAS_BIN=/app/build/build_index
-ENV STACKATLAS_INDEX=/app/index
-ENV STACKATLAS_DOCS=/app/data/sample/docs.tsv
-
-WORKDIR /app/python
-CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+ENV PORT=8000
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT}"]

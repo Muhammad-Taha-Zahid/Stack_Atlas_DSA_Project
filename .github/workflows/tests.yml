@@ -1,0 +1,24 @@
+# GitHub Actions: on every push, GitHub compiles the C++ engine, runs all tests and builds the React app.
+# A green tick next to a commit means nothing is broken.  Owner: Member 3 - Muhammad Ali
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y zlib1g-dev
+      - run: ./build.sh
+      - run: ./test_algorithms && ./test_indexing && ./test_search
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install && npm run build
+        working-directory: frontend
