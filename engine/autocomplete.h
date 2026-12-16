@@ -1,6 +1,5 @@
 // autocomplete.h - suggestions while the user types, and "did you mean".
 //
-// Owner: Member 3 - Muhammad Ali
 //
 // Three sources:
 //     word trie    every word of the lexicon that appears in at least
