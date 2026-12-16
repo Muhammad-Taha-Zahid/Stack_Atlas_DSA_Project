@@ -1,7 +1,7 @@
 // barrels.h - reads posting lists from the barrel files, loading only what
 // a query needs, and merges newly added documents into the barrels.
 //
-// Owner: Member 2 - Muhammad Saad Murtaza
+// Owner: Member 2 - Muhammad Taha Zahid
 //
 // To get the posting list of one word:
 //     1. barrel_of(word_id)     binary search in the barrel boundaries -> barrel b
