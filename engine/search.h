@@ -1,6 +1,6 @@
 // search.h - answers a query: finds, scores and sorts matching documents.
 //
-// Owner: Member 2 - Muhammad Saad Murtaza
+// Owner: Member 2 - Muhammad Taha
 //
 // The steps for a query such as "binary search tree":
 //
