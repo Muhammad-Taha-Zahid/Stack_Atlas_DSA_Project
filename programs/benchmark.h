@@ -1,6 +1,6 @@
 // benchmark.h - measures search speed, autocomplete speed and memory.
 //
-// Owner: Member 2 - Muhammad Saad Murtaza
+// Owner: Member 2 - Muhammad taha
 //
 // Usage:
 //     stackatlas benchmark                # uses index/
