@@ -1,7 +1,7 @@
 // delta_index.h - a small in-memory inverted index for documents added
 // while the engine is running.
 //
-// Owner: Member 3 - Muhammad Ali
+// Owner: Member 3 - Muhammad Asad
 //
 // Rewriting barrel files for every single new document would be slow and
 // would get in the way of searches.  Instead (like real search engines):
