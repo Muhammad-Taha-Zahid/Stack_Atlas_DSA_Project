@@ -1,7 +1,7 @@
 // inverted_index.h - builds the inverted index from the forward index and
 // splits it into BARRELS.
 //
-// Owner: Member 2 - Muhammad Saad Murtaza
+// Owner: Member 2 - Muhammad Taha zahid
 //
 //     inverted index:  word ID  ->  posting list (documents that contain the word)
 //
