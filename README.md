@@ -43,7 +43,7 @@ Features:
 - API: `GET /api/search` takes `site=<key>` and `all_words=true|false`; `size` goes up to 100 and `page` has no
   small limit.
 
-## Project layout
+## Project layout of stackatlas
 
 The search engine (everything the viva is about) is written in **C++17**, with no
 libraries except the standard library and zlib (to read `.gz` files). Every part is one
